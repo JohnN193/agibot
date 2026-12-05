@@ -22,19 +22,31 @@ from . import gdk
 
 LOGGER = getLogger(__name__)
 
-# Config name -> agibot_gdk.CameraType member.
-CAMERAS: Dict[str, str] = {
-    "head_color": "kHeadColor",
-    "head_depth": "kHeadDepth",
-    "head_stereo_left": "kHeadStereoLeft",
-    "head_stereo_right": "kHeadStereoRight",
-    "head_center_fisheye": "kHeadCenterFisheye",
-    "head_left_fisheye": "kHeadLeftFisheye",
-    "head_right_fisheye": "kHeadRightFisheye",
-    "hand_left": "kHandLeft",
-    "hand_right": "kHandRight",
+# Config name -> agibot_gdk.CameraType members, newest GDK first (older GDKs named the hand
+# cameras kHandLeft/kHandRight and the back fisheye kHeadCenterFisheye).
+CAMERAS: Dict[str, Tuple[str, ...]] = {
+    "head_color": ("kHeadColor",),
+    "head_depth": ("kHeadDepth",),
+    "head_stereo_left": ("kHeadStereoLeft",),
+    "head_stereo_right": ("kHeadStereoRight",),
+    "head_back_fisheye": ("kHeadBackFisheye", "kHeadCenterFisheye"),
+    "head_center_fisheye": ("kHeadCenterFisheye", "kHeadBackFisheye"),
+    "head_left_fisheye": ("kHeadLeftFisheye",),
+    "head_right_fisheye": ("kHeadRightFisheye",),
+    "hand_left": ("kHandLeftColor", "kHandLeft"),
+    "hand_right": ("kHandRightColor", "kHandRight"),
+    "hand_left_depth": ("kHandLeftDepth",),
+    "hand_right_depth": ("kHandRightDepth",),
+    "hand_left_upper": ("kHandLeftUpperColor",),
+    "hand_right_upper": ("kHandRightUpperColor",),
+    "hand_left_lower": ("kHandLeftLowerColor",),
+    "hand_right_lower": ("kHandRightLowerColor",),
+    "hand_left_upper_depth": ("kHandLeftUpperDepth",),
+    "hand_right_upper_depth": ("kHandRightUpperDepth",),
+    "hand_left_lower_depth": ("kHandLeftLowerDepth",),
+    "hand_right_lower_depth": ("kHandRightLowerDepth",),
 }
-DEPTH_CAMERAS = {"head_depth"}
+DEPTH_CAMERAS = {name for name in CAMERAS if name.endswith("depth")}
 
 
 def depth_bytes(width: int, height: int, mm: Sequence[int]) -> bytes:
@@ -53,10 +65,18 @@ def _uint16(raw: bytes, big_endian: bool = False) -> array:
     return data
 
 
+def _enum_name(v: Any) -> str:
+    """'JPEG' from a pybind enum (str() gives 'Encoding.JPEG'), a plain string or a name attribute."""
+    name = getattr(v, "name", None)
+    if not isinstance(name, str):
+        name = str(v)
+    return name.rsplit(".", 1)[-1].upper()
+
+
 def convert(img: Any, depth: bool, jpeg_quality: int = 85) -> Tuple[bytes, CameraMimeType]:
     """Turn an ``agibot_gdk`` Image into bytes and a Viam mime type."""
-    encoding = str(gdk.get(img, "encoding", "UNCOMPRESSED")).upper()
-    fmt = str(gdk.get(img, "color_format", "RGB")).upper()
+    encoding = _enum_name(gdk.get(img, "encoding", "UNCOMPRESSED"))
+    fmt = _enum_name(gdk.get(img, "color_format", "RGB"))
     bit_depth = int(gdk.get(img, "bit_depth", 8) or 8)
     width = int(gdk.get(img, "width", 0))
     height = int(gdk.get(img, "height", 0))
@@ -130,7 +150,12 @@ class G2Camera(Camera, EasyResource):
         return self.camera in DEPTH_CAMERAS
 
     def _type(self) -> Any:
-        return gdk.enum("CameraType", CAMERAS[self.camera])
+        members = CAMERAS[self.camera]
+        types = gdk.sdk().CameraType
+        for m in members:
+            if hasattr(types, m):
+                return getattr(types, m)
+        return gdk.enum("CameraType", members[0])  # raises with the valid names
 
     async def _latest(self) -> Any:
         img = await gdk.call("Camera", "get_latest_image", self._type(), self.timeout_ms)
@@ -186,4 +211,10 @@ class G2Camera(Camera, EasyResource):
             shape = await gdk.call("Camera", "get_image_shape", self._type())
             fps = await gdk.call("Camera", "get_image_fps", self._type())
             return {"camera": self.camera, "width": shape[0] if shape else None, "height": shape[1] if shape else None, "fps": fps}
-        raise NotImplementedError(f"unknown command {cmd!r}; supported: latency, info")
+        if cmd == "frame_info":
+            img = await self._latest()
+            fields = ("encoding", "color_format", "bit_depth", "width", "height", "timestamp_ns")
+            out = {f: str(gdk.get(img, f)) for f in fields}
+            out["data_bytes"] = len(bytes(gdk.get(img, "data", b"")))
+            return out
+        raise NotImplementedError(f"unknown command {cmd!r}; supported: latency, info, frame_info")

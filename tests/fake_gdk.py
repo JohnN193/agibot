@@ -16,8 +16,8 @@ class CameraType(enum.Enum):
     kHeadRightFisheye = 2
     kHeadStereoLeft = 3
     kHeadStereoRight = 4
-    kHandLeft = 5
-    kHandRight = 6
+    kHandLeftColor = 5
+    kHandRightColor = 6
     kHeadColor = 7
     kHeadDepth = 8
 

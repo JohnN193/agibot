@@ -1,4 +1,5 @@
 import asyncio
+import enum
 import io
 import json
 import math
@@ -292,7 +293,7 @@ async def test_camera_rgb_and_bgr(fake):
 
 
 async def test_camera_jpeg_passthrough(fake):
-    fake.images[fake_gdk.CameraType.kHandLeft] = fake_gdk.image(1, 1, b"\xff\xd8jpeg", encoding="JPEG")
+    fake.images[fake_gdk.CameraType.kHandLeftColor] = fake_gdk.image(1, 1, b"\xff\xd8jpeg", encoding="JPEG")
     c = make(camera.G2Camera, camera="hand_left")
     images, _ = await c.get_images()
     assert images[0].data == b"\xff\xd8jpeg"
@@ -305,6 +306,20 @@ async def test_camera_depth(fake):
     images, _ = await c.get_images()
     assert images[0].mime_type == CameraMimeType.VIAM_RAW_DEPTH
     assert ViamImage(images[0].data, CameraMimeType.VIAM_RAW_DEPTH).bytes_to_depth_array() == [mm[:3], mm[3:]]
+
+
+async def test_camera_gdk_enum_encodings(fake):
+    # The real GDK's encoding and color_format are pybind enums: str() is "Encoding.JPEG".
+    Encoding = enum.Enum("Encoding", "UNCOMPRESSED JPEG PNG")
+    ColorFormat = enum.Enum("ColorFormat", "RGB BGR GRAY8")
+    fake.images[fake_gdk.CameraType.kHeadColor] = fake_gdk.image(1, 1, b"\xff\xd8jpeg", encoding=Encoding.JPEG)
+    images, _ = await make(camera.G2Camera, camera="head_color").get_images()
+    assert images[0].data == b"\xff\xd8jpeg"
+    fake.images[fake_gdk.CameraType.kHeadColor] = fake_gdk.image(
+        2, 2, bytes([0, 0, 255]) * 4, encoding=Encoding.UNCOMPRESSED, color_format=ColorFormat.RGB
+    )
+    images, _ = await make(camera.G2Camera, camera="head_color").get_images()
+    assert images[0].mime_type == CameraMimeType.JPEG
 
 
 async def test_camera_rejects_unknown():
