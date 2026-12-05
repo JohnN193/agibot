@@ -8,6 +8,7 @@ import random
 import struct
 
 import fake_gdk
+import numpy as np
 import pytest
 from PIL import Image
 from viam.components.arm import JointPositions
@@ -341,6 +342,37 @@ async def test_lidar_pcd(fake):
     header, body = data.split(b"DATA binary\n")
     assert b"POINTS 2" in header and b"FIELDS x y z intensity" in header
     assert struct.unpack("<8f", body) == (1, 2, 3, 9, 4, 5, 6, 7)
+
+
+async def test_lidar_images(fake):
+    import io
+
+    from PIL import Image
+
+    # a ring of points 5 m out at mixed heights, plus one straight ahead
+    pts = [(5 * math.cos(a), 5 * math.sin(a), 0.1 * (i % 10), 1) for i, a in enumerate(np.linspace(0, 2 * math.pi, 400))]
+    pts.append((3.0, 0.0, 1.0, 1))
+    fake.cloud = fake_gdk.cloud(pts)
+    lid = make(lidar.G2Lidar, lidar="front", image_size_px=200, image_range_m=10)
+    images, _ = await lid.get_images()
+    assert [i.name for i in images] == ["front-top", "front-panorama"]
+    top = Image.open(io.BytesIO(images[0].data))
+    pano = Image.open(io.BytesIO(images[1].data))
+    assert top.size == (200, 200) and pano.size == (400, 100)
+    arr = np.asarray(top).astype(int)
+    # the point 3 m ahead lands 30 px above the center (10 m range over 100 px)
+    assert arr[100 - 30, 100].sum() > 100
+    assert arr[20, 20].sum() < 60  # corners outside the ring stay dark
+    only, _ = await lid.get_images(filter_source_names=["front-panorama"])
+    assert [i.name for i in only] == ["front-panorama"]
+    props = await lid.get_properties()
+    assert props.supports_pcd
+
+
+async def test_lidar_images_empty_cloud(fake):
+    fake.cloud = fake_gdk.cloud([])
+    images, _ = await make(lidar.G2Lidar).get_images()
+    assert len(images) == 2
 
 
 # --- movement sensor ---

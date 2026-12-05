@@ -12,7 +12,7 @@ from viam.resource.base import ResourceBase
 from viam.resource.easy_resource import EasyResource
 from viam.utils import ValueTypes, struct_to_dict
 
-from agibot_g2.lidar import to_pcd
+from agibot_g2.lidar import lidar_images, to_pcd
 
 from . import ros
 
@@ -26,6 +26,8 @@ class X2Lidar(Camera, EasyResource):
     def __init__(self, name: str):
         super().__init__(name)
         self.timeout_s = 2.0
+        self.image_size_px = 640
+        self.image_range_m = 10.0
 
     @classmethod
     def new(cls, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]) -> Self:
@@ -40,6 +42,8 @@ class X2Lidar(Camera, EasyResource):
     def reconfigure(self, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]):
         attrs = struct_to_dict(config.attributes)
         self.timeout_s = float(attrs.get("timeout_ms", 2000)) / 1000.0
+        self.image_size_px = int(attrs.get("image_size_px", 640))
+        self.image_range_m = float(attrs.get("image_range_m", 10.0))
 
     async def _latest(self) -> Any:
         return await ros.latest(TOPIC, TYPE, self.timeout_s, max_age=1.0)
@@ -58,10 +62,12 @@ class X2Lidar(Camera, EasyResource):
         timeout: Optional[float] = None,
         **kwargs,
     ) -> Tuple[List[NamedImage], ResponseMetadata]:
-        raise NotImplementedError("the lidar has no images; use get_point_cloud")
+        cloud = await self._latest()
+        images = await lidar_images(cloud, "chest", filter_source_names, self.image_size_px, self.image_range_m)
+        return images, ResponseMetadata()
 
     async def get_properties(self, *, timeout: Optional[float] = None, **kwargs) -> Camera.Properties:
-        return Camera.Properties(supports_pcd=True)
+        return Camera.Properties(supports_pcd=True, mime_types=[CameraMimeType.JPEG])
 
     async def do_command(self, command: Mapping[str, ValueTypes], *, timeout: Optional[float] = None, **kwargs) -> Mapping[str, ValueTypes]:
         if command.get("command") == "info":
