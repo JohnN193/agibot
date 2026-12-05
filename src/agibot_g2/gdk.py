@@ -22,6 +22,7 @@ LOGGER = getLogger(__name__)
 
 # Seconds to wait after constructing each interface, per the GDK docs.
 _INIT_WAIT = {
+    "Robot": 2.0,
     "RobotBody": 1.0,
     "MotionControl": 1.0,
     "Imu": 2.0,
@@ -125,20 +126,31 @@ def describe_doc(name: str) -> Dict[str, Any]:
     root = os.path.dirname(os.path.dirname(os.path.dirname(str(getattr(sdk(), "__file__", "")))))
     key = name.split(".")[-1].lower()
     hits: List[str] = []
+    snippets: List[str] = []
     for dirpath, _dirs, files in os.walk(root):
         for f in files:
             if f.endswith((".py", ".pyi", ".md", ".h", ".hpp", ".txt", ".json")):
                 fp = os.path.join(dirpath, f)
                 try:
                     with open(fp, errors="ignore") as fh:
-                        if key and key in fh.read().lower():
-                            hits.append(fp)
+                        text = fh.read()
                 except OSError:
-                    pass
+                    continue
+                lower = text.lower()
+                if key and key in lower:
+                    hits.append(fp)
+                    start = 0
+                    while len(snippets) < 12:
+                        i = lower.find(key, start)
+                        if i < 0:
+                            break
+                        snippets.append(f"{fp}: " + text[max(0, i - 300) : i + 500])
+                        start = i + len(key)
         if len(hits) > 50:
             break
     out["root"] = root
     out["files_mentioning"] = hits
+    out["snippets"] = snippets
     return out
 
 
@@ -216,8 +228,36 @@ def joint_states(state: Any) -> Dict[str, Dict[str, float]]:
     return out
 
 
+def has(name: str) -> bool:
+    return hasattr(sdk(), name)
+
+
+def body_interface() -> str:
+    """The body interface: ``Robot`` in current GDKs, ``RobotBody`` in the v2.1.0 docs."""
+    return "Robot" if has("Robot") else "RobotBody"
+
+
+def motion_interface() -> str:
+    """Joint control and motion status: ``Robot`` in current GDKs, ``MotionControl`` in older ones."""
+    return "Robot" if has("Robot") else "MotionControl"
+
+
 async def read_joint_states() -> Dict[str, Dict[str, float]]:
+    if body_interface() == "Robot":
+        return joint_states(await call("Robot", "get_joint_states"))
     return joint_states(await call("RobotBody", "get_state", "body_joint_states"))
+
+
+async def whole_body_status() -> Any:
+    if body_interface() == "Robot":
+        return await call("Robot", "get_whole_body_status")
+    return await call("RobotBody", "get_state", "whole_body_status")
+
+
+async def end_state() -> Any:
+    if body_interface() == "Robot":
+        return await call("Robot", "get_end_state")
+    return await call("RobotBody", "get_end_state", "end_state")
 
 
 def enum(enum_name: str, member: str) -> Any:

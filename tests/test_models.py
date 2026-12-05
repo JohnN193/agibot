@@ -16,6 +16,7 @@ from viam.resource.registry import Registry
 from viam.utils import dict_to_struct
 
 from agibot_g2 import arm, base, camera, g2, gripper, kinematics, lidar, movement_sensor, power_sensor
+from agibot_g2 import gdk as gdk_mod
 from agibot_g2.kinematics import Chain, matrix_to_quat, quat_to_ov
 from agibot_x2 import arm as x2_arm
 from agibot_x2 import base as x2_base
@@ -189,6 +190,18 @@ async def test_gripper_sides(fake):
     left = make(gripper.G2LeftGripper, settle_sec=0.3)
     right = make(gripper.G2RightGripper, settle_sec=0.3)
     await left.open()
+    assert fake.ee_moves[-1] == ("left_tool", [0.0], [0.2])
+    fake.gripper_effort = 1.0
+    assert await right.grab() is True
+    assert fake.ee_moves[-1] == ("right_tool", [1.0], [0.2])
+    assert fake.direct_moves == []
+
+
+async def test_gripper_sides_legacy_gdk(fake, monkeypatch):
+    monkeypatch.delattr(fake_gdk, "Robot")
+    left = make(gripper.G2LeftGripper, settle_sec=0.3)
+    right = make(gripper.G2RightGripper, settle_sec=0.3)
+    await left.open()
     key, action = fake.direct_moves[-1]
     assert key == "gripper"
     assert set(action) == {"left_ee_state"}
@@ -198,6 +211,19 @@ async def test_gripper_sides(fake):
     _, action = fake.direct_moves[-1]
     assert action["left_ee_state"]["joint_position"] == 0.0
     assert action["right_ee_state"]["joint_position"] == 1.0
+
+
+async def test_arm_uses_robot_interface(fake):
+    a = make(arm.G2LeftArm)
+    await a.get_joint_positions()
+    assert "Robot" in gdk_mod._interfaces and "RobotBody" not in gdk_mod._interfaces
+
+
+async def test_arm_legacy_gdk(fake, monkeypatch):
+    monkeypatch.delattr(fake_gdk, "Robot")
+    a = make(arm.G2LeftArm)
+    await a.get_joint_positions()
+    assert "RobotBody" in gdk_mod._interfaces
 
 
 # --- cameras ---

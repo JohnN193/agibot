@@ -70,6 +70,7 @@ class World:
         self.joints = {n: 0.0 for n in ARM_L + ARM_R + HEAD + BODY}
         self.joint_requests = []
         self.direct_moves = []
+        self.ee_moves = []
         self.gripper_effort = 0.0
         self.images = {}
         self.cloud = None
@@ -126,6 +127,34 @@ class RobotBody:
     def direct_move(self, key, action):
         WORLD.direct_moves.append((key, action))
         return 0
+
+
+class Robot(RobotBody):
+    """The current GDK's body interface: RobotBody and MotionControl merged, with new getters."""
+
+    def get_joint_states(self):
+        return RobotBody.get_state(self, "body_joint_states")
+
+    def get_whole_body_status(self):
+        return RobotBody.get_state(self, "whole_body_status")
+
+    def get_end_state(self):
+        return RobotBody.get_end_state(self, "end_state")
+
+    def move_end_effector_joint(self, positions, velocities, group):
+        WORLD.ee_moves.append((group, list(positions), list(velocities)))
+        return 0
+
+    def joint_control_request(self, req):
+        return MotionControl.joint_control_request(self, req)
+
+    def get_motion_control_status(self):
+        return MotionControl.get_motion_control_status(self)
+
+    def __getattribute__(self, name):
+        if name in ("get_state", "direct_move"):
+            raise AttributeError(name)
+        return object.__getattribute__(self, name)
 
 
 class MotionControl:

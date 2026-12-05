@@ -12,23 +12,12 @@ from viam.utils import SensorReading, ValueTypes
 
 from . import gdk
 
-# The installed GDK names the body interface ``Robot``; older docs call it ``RobotBody``.
-ROBOT_INTERFACES = ("Robot", "RobotBody")
-
 
 def _num(v: Any) -> Optional[float]:
     try:
         return float(v)
     except (TypeError, ValueError):
         return None
-
-
-def _robot_interface() -> str:
-    mod = gdk.sdk()
-    for name in ROBOT_INTERFACES:
-        if hasattr(mod, name):
-            return name
-    raise gdk.GdkUnavailableError(f"agibot_gdk has none of {ROBOT_INTERFACES}")
 
 
 class G2PowerSensor(PowerSensor, EasyResource):
@@ -48,7 +37,7 @@ class G2PowerSensor(PowerSensor, EasyResource):
         pass
 
     async def _state(self) -> Any:
-        return await gdk.call(_robot_interface(), "get_chassis_power_state")
+        return await gdk.call(gdk.body_interface(), "get_chassis_power_state")
 
     @staticmethod
     def _batteries(state: Any) -> List[Any]:
@@ -128,7 +117,7 @@ class G2PowerSensor(PowerSensor, EasyResource):
         if cmd == "raw":
             out = {"chassis": gdk.to_plain(await self._state())}
             try:
-                out["chest"] = gdk.to_plain(await gdk.call(_robot_interface(), "get_chest_power_state"))
+                out["chest"] = gdk.to_plain(await gdk.call(gdk.body_interface(), "get_chest_power_state"))
             except Exception as e:  # noqa: BLE001
                 out["chest_error"] = str(e)
             return out

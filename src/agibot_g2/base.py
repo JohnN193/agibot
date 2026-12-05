@@ -204,6 +204,12 @@ class G2Base(Base, EasyResource):
         if cmd == "gdk_doc":
             name = str(command.get("name", ""))
             return await gdk.run(lambda: gdk.describe_doc(name))
+        if cmd == "gdk_read":
+            # Read-only: only no-argument get_* methods.
+            iface, method = str(command.get("interface", "")), str(command.get("method", ""))
+            if not method.startswith("get_"):
+                raise ValueError("gdk_read only calls get_* methods")
+            return {"result": gdk.to_plain(await gdk.call(iface, method))}
         if cmd == "gdk_api":
             return await gdk.run(lambda: gdk.describe_api(str(command.get("match", ""))))
         if cmd == "move":

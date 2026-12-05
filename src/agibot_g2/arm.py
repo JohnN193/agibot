@@ -1,7 +1,7 @@
 """Arm models for the G2: the two 7-DoF arms, the 3-DoF head and the 5-DoF body (waist and legs).
 
-All four read joint states from ``RobotBody.get_state("body_joint_states")`` and
-move with ``MotionControl.joint_control_request``. Kinematics come from the
+All four read joint states from ``Robot.get_joint_states`` and
+move with ``Robot.joint_control_request`` (``RobotBody`` / ``MotionControl`` in older GDKs). Kinematics come from the
 Genie Sim G2 URDF, split into one chain per model.
 """
 
@@ -140,7 +140,7 @@ class G2JointGroup(Arm, EasyResource, register=False):
 
     async def _send(self, targets_rad: Sequence[float], speeds_rad: Sequence[float]) -> None:
         req = self._request(targets_rad, speeds_rad)
-        result = await gdk.call("MotionControl", "joint_control_request", req)
+        result = await gdk.call(gdk.motion_interface(), "joint_control_request", req)
         if isinstance(result, int) and result != 0:
             raise RuntimeError(f"joint_control_request failed ({result})")
 

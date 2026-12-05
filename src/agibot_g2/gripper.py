@@ -1,4 +1,5 @@
-"""Gripper models for the G2's end effectors, through ``RobotBody.direct_move("gripper", ...)``."""
+"""Gripper models for the G2's end effectors, through ``Robot.move_end_effector_joint``
+(``RobotBody.direct_move`` in older GDKs)."""
 
 import asyncio
 import time
@@ -72,7 +73,7 @@ class G2Gripper(Gripper, EasyResource, register=False):
         self.settle_s = float(attrs.get("settle_sec", 3.0))
 
     async def _end_state(self) -> Any:
-        state = await gdk.call("RobotBody", "get_end_state", "end_state")
+        state = await gdk.end_state()
         return gdk.get(state, f"{self.SIDE}_end_state")
 
     async def _joints(self) -> List[Any]:
@@ -80,6 +81,12 @@ class G2Gripper(Gripper, EasyResource, register=False):
 
     async def set_position(self, position: float) -> None:
         position = min(1.0, max(0.0, float(position)))
+        if gdk.body_interface() == "Robot":
+            # Current GDKs: one position per hand for the omnipicker, group left_tool / right_tool.
+            result = await gdk.call("Robot", "move_end_effector_joint", [position], [float(self.velocity)], f"{self.SIDE}_tool")
+            if isinstance(result, int) and result != 0:
+                raise RuntimeError(f"move_end_effector_joint failed ({result})")
+            return
         _last_command[self.SIDE] = _action(position, self.velocity, self.effort)
         action = {f"{side}_ee_state": cmd for side, cmd in _last_command.items()}
         result = await gdk.call("RobotBody", "direct_move", "gripper", action)

@@ -69,11 +69,11 @@ class G2(Generic, EasyResource):
     async def status(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
         try:
-            out["whole_body"] = gdk.to_plain(await gdk.call("RobotBody", "get_state", "whole_body_status"))
+            out["whole_body"] = gdk.to_plain(await gdk.whole_body_status())
         except Exception as e:  # noqa: BLE001
             out["whole_body_error"] = str(e)
         try:
-            mc = await gdk.call("MotionControl", "get_motion_control_status")
+            mc = await gdk.call(gdk.motion_interface(), "get_motion_control_status")
             mode = gdk.get(mc, "mode")
             out["motion_control"] = {
                 "mode": mode,
@@ -106,7 +106,7 @@ class G2(Generic, EasyResource):
             req.joint_names = names
             req.joint_positions = positions
             req.joint_velocities = [speed] * len(names)
-            return _result(await gdk.call("MotionControl", "joint_control_request", req))
+            return _result(await gdk.call(gdk.motion_interface(), "joint_control_request", req))
         if cmd == "slam_state":
             return _result(await gdk.call("Slam", "get_slam_state"))
         if cmd == "start_mapping":
