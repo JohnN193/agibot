@@ -46,6 +46,7 @@ CAMERAS: Dict[str, Tuple[str, ...]] = {
     "hand_left_lower_depth": ("kHandLeftLowerDepth",),
     "hand_right_lower_depth": ("kHandRightLowerDepth",),
 }
+EPOCH_2001_NS = 978_307_200 * 10**9
 DEPTH_CAMERAS = {name for name in CAMERAS if name.endswith("depth")}
 
 
@@ -177,7 +178,7 @@ class G2Camera(Camera, EasyResource):
         data, mime = await gdk.run(lambda: convert(img, self.depth, self.jpeg_quality))
         meta = ResponseMetadata()
         ts = int(gdk.get(img, "timestamp_ns", 0) or 0)
-        if ts > 0:
+        if ts > EPOCH_2001_NS:  # the GDK stamps frames with a monotonic clock; that is not a capture time
             meta.captured_at.FromNanoseconds(ts)
         return [NamedImage(self.camera, data, mime)], meta
 

@@ -318,8 +318,10 @@ async def test_camera_gdk_enum_encodings(fake):
     fake.images[fake_gdk.CameraType.kHeadColor] = fake_gdk.image(
         2, 2, bytes([0, 0, 255]) * 4, encoding=Encoding.UNCOMPRESSED, color_format=ColorFormat.RGB
     )
-    images, _ = await make(camera.G2Camera, camera="head_color").get_images()
+    fake.images[fake_gdk.CameraType.kHeadColor].timestamp_ns = 19_810_856_898_744  # monotonic, not epoch
+    images, meta = await make(camera.G2Camera, camera="head_color").get_images()
     assert images[0].mime_type == CameraMimeType.JPEG
+    assert not meta.HasField("captured_at")
 
 
 async def test_camera_rejects_unknown():
