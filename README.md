@@ -133,13 +133,13 @@ command). The remote controller outranks this module.
 world
 └── base                 the robot on the floor
     ├── waist            pelvis → torso (640 mm up: an approximate standing pelvis height)
-    │   ├── left-arm     torso → left wrist
-    │   │   └── left-gripper   claw center, about 130 mm past the wrist (approximate)
-    │   ├── right-arm
-    │   │   └── right-gripper
+    │   ├── arm-left     torso → left wrist
+    │   │   └── gripper-left   claw center, about 130 mm past the wrist (approximate)
+    │   ├── arm-right
+    │   │   └── gripper-right
     │   └── head         torso → head_pitch_link, where the head cameras mount
-    ├── left-leg         pelvis → left ankle
-    └── right-leg
+    ├── leg-left         pelvis → left ankle
+    └── leg-right
 ```
 
 ## Kinematics

@@ -32,7 +32,7 @@
       }
     },
     {
-      "name": "left-leg",
+      "name": "leg-left",
       "api": "rdk:component:arm",
       "model": "viam:agibot:x2-left-leg",
       "attributes": {
@@ -48,7 +48,7 @@
       }
     },
     {
-      "name": "right-leg",
+      "name": "leg-right",
       "api": "rdk:component:arm",
       "model": "viam:agibot:x2-right-leg",
       "attributes": {
@@ -64,7 +64,7 @@
       }
     },
     {
-      "name": "left-arm",
+      "name": "arm-left",
       "api": "rdk:component:arm",
       "model": "viam:agibot:x2-left-arm",
       "attributes": {
@@ -75,7 +75,7 @@
       }
     },
     {
-      "name": "right-arm",
+      "name": "arm-right",
       "api": "rdk:component:arm",
       "model": "viam:agibot:x2-right-arm",
       "attributes": {
@@ -97,12 +97,12 @@
       }
     },
     {
-      "name": "left-gripper",
+      "name": "gripper-left",
       "api": "rdk:component:gripper",
       "model": "viam:agibot:x2-left-gripper",
       "attributes": {},
       "frame": {
-        "parent": "left-arm",
+        "parent": "arm-left",
         "translation": {
           "x": 0,
           "y": 0,
@@ -111,12 +111,12 @@
       }
     },
     {
-      "name": "right-gripper",
+      "name": "gripper-right",
       "api": "rdk:component:gripper",
       "model": "viam:agibot:x2-right-gripper",
       "attributes": {},
       "frame": {
-        "parent": "right-arm",
+        "parent": "arm-right",
         "translation": {
           "x": 0,
           "y": 0,
@@ -125,7 +125,7 @@
       }
     },
     {
-      "name": "head-color",
+      "name": "camera-head-color",
       "api": "rdk:component:camera",
       "model": "viam:agibot:x2-camera",
       "attributes": {
@@ -133,7 +133,7 @@
       }
     },
     {
-      "name": "head-depth",
+      "name": "camera-head-depth",
       "api": "rdk:component:camera",
       "model": "viam:agibot:x2-camera",
       "attributes": {
