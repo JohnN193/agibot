@@ -38,7 +38,6 @@ ALL = [
     lidar.G2Lidar,
     movement_sensor.G2MovementSensor,
     power_sensor.G2PowerSensor,
-    power_sensor.G2Battery,
     base.G2Base,
     g2.G2,
     x2_arm.X2LeftArm,
@@ -312,8 +311,17 @@ async def test_power_sensor(fake):
     assert r["charging"] is True and r["charger_plugged_in"] is True
     assert r["charger_input_watts"] == pytest.approx(740.0)
     assert "chassis" in await s.do_command({"command": "raw"})
-    battery = await make(power_sensor.G2Battery).get_readings()
-    assert battery["battery_percent"] == pytest.approx(73.0) and battery["charging"] is True
+    assert await s.get_battery_percent() == (pytest.approx(73.0), True)
+
+
+async def test_power_sensor_serves_battery_rpcs():
+    from viam.components.power_sensor import PowerSensor
+    from viam.resource.registry import Registry
+
+    service = Registry._APIS[PowerSensor.API].rpc_service
+    paths = service.__mapping__(service(None))
+    assert "/viam.component.powersensor.v1.PowerSensorService/GetBatteryPercent" in paths
+    assert "/viam.component.powersensor.v1.PowerSensorService/GetProperties" in paths
 
 
 # --- base ---

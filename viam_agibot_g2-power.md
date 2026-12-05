@@ -1,10 +1,4 @@
-# Models viam:agibot:g2-power and viam:agibot:g2-battery
-
-`g2-battery` is a plain `sensor` with the same readings as `g2-power` below. Use it to see
-battery percent and charging status in the app: the app's power sensor card only shows
-voltage, current and power.
-
-## viam:agibot:g2-power
+# Model viam:agibot:g2-power
 
 Viam `power_sensor` for the G2's batteries and charger, from the GDK's
 `Robot.get_chassis_power_state` (the robot has two batteries).
@@ -14,6 +8,7 @@ Viam `power_sensor` for the G2's batteries and charger, from the GDK's
 | `get_voltage` | Battery output voltage (V), highest of the batteries |
 | `get_current` | Battery output current (A), summed over the batteries |
 | `get_power`   | Battery output power (W), summed over the batteries |
+| `GetBatteryPercent` | Charge averaged over the batteries, and whether any is charging. Shown on the app's power sensor card. |
 
 While the charger is plugged in the robot runs from it, so battery output current and power can read 0.
 
