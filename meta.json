@@ -67,6 +67,12 @@
       "short_description": "Chassis odometry and IMU"
     },
     {
+      "api": "rdk:component:power_sensor",
+      "model": "viam:agibot:g2-power",
+      "markdown_link": "viam_agibot_g2-power.md",
+      "short_description": "Battery voltage, current, charge level and charging status"
+    },
+    {
       "api": "rdk:component:base",
       "model": "viam:agibot:g2-base",
       "markdown_link": "viam_agibot_g2-base.md",

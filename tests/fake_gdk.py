@@ -86,6 +86,28 @@ WORLD = World()
 
 
 class RobotBody:
+    def get_chassis_power_state(self):
+        battery = {
+            "battery_output_voltage": 49.5,
+            "battery_output_current": 2.0,
+            "battery_soc": 72.0,
+            "battery_soh": 98,
+            "battery_charging_status": 1,
+            "battery_charging_current": 4.4,
+            "battery_temperature": 22,
+        }
+        return {
+            "battery_states": [dict(battery), dict(battery, battery_soc=74.0)],
+            "charge_plug_insert_state": 1,
+            "charge_plug_input_voltage": 50.0,
+            "charge_plug_input_current": 14.8,
+            "emergency_stop_pedal_state": 0,
+            "chassis_power_board_temperature": 47,
+        }
+
+    def get_chest_power_state(self):
+        return {"fan_power_state": 1}
+
     def get_state(self, key):
         if key == "body_joint_states":
             return {

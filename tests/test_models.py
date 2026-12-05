@@ -15,7 +15,7 @@ from viam.proto.app.robot import ComponentConfig
 from viam.resource.registry import Registry
 from viam.utils import dict_to_struct
 
-from agibot_g2 import arm, base, camera, g2, gripper, kinematics, lidar, movement_sensor
+from agibot_g2 import arm, base, camera, g2, gripper, kinematics, lidar, movement_sensor, power_sensor
 from agibot_g2.kinematics import Chain, matrix_to_quat, quat_to_ov
 from agibot_x2 import arm as x2_arm
 from agibot_x2 import base as x2_base
@@ -36,6 +36,7 @@ ALL = [
     camera.G2Camera,
     lidar.G2Lidar,
     movement_sensor.G2MovementSensor,
+    power_sensor.G2PowerSensor,
     base.G2Base,
     g2.G2,
     x2_arm.X2LeftArm,
@@ -272,6 +273,18 @@ async def test_movement_sensor(fake):
     r = await s.get_readings()
     assert r["position_meters"] == {"x": 1.0, "y": 2.0, "z": 0.0}
     assert r["loc_confidence"] == 90
+
+
+async def test_power_sensor(fake):
+    s = make(power_sensor.G2PowerSensor)
+    assert await s.get_voltage() == (49.5, False)
+    assert await s.get_current() == (4.0, False)
+    assert await s.get_power() == pytest.approx(198.0)
+    r = await s.get_readings()
+    assert r["battery_percent"] == pytest.approx(73.0)
+    assert r["charging"] is True and r["charger_plugged_in"] is True
+    assert r["charger_input_watts"] == pytest.approx(740.0)
+    assert "chassis" in await s.do_command({"command": "raw"})
 
 
 # --- base ---
