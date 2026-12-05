@@ -36,8 +36,11 @@ class ImuType(enum.Enum):
 
 
 class JointControlReq:
+    # Like the current GDK's pybind class: a fixed set of fields, no uuid.
+    __slots__ = ("life_time", "joint_names", "joint_positions", "joint_velocities", "detail")
+
     def __init__(self):
-        self.uuid = ""
+        self.detail = ""
         self.life_time = 0.0
         self.joint_names = []
         self.joint_positions = []

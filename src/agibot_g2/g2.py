@@ -101,7 +101,8 @@ class G2(Generic, EasyResource):
                 raise ValueError("joint_names and positions_rad must be the same length")
             speed = float(command.get("velocity_rad_per_sec", math.radians(20)))  # type: ignore[arg-type]
             req = gdk.sdk().JointControlReq()
-            req.uuid = str(uuid.uuid4())
+            if hasattr(req, "uuid"):  # older GDKs only
+                req.uuid = str(uuid.uuid4())
             req.life_time = float(command.get("life_time_sec", 1.0))  # type: ignore[arg-type]
             req.joint_names = names
             req.joint_positions = positions

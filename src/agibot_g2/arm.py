@@ -131,7 +131,8 @@ class G2JointGroup(Arm, EasyResource, register=False):
 
     def _request(self, targets_rad: Sequence[float], speeds_rad: Sequence[float]) -> Any:
         req = gdk.sdk().JointControlReq()
-        req.uuid = str(uuid.uuid4())
+        if hasattr(req, "uuid"):  # older GDKs only; the current JointControlReq has no uuid
+            req.uuid = str(uuid.uuid4())
         req.life_time = max(1.0, COMMAND_PERIOD_S * 5)
         req.joint_names = list(self.joint_names)
         req.joint_positions = [float(v) for v in targets_rad]
