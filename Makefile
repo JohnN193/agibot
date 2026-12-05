@@ -10,14 +10,15 @@ lint:
 	ruff check src tests tools
 	ruff format --check src tests tools
 
-SRC_URDF := third_party/genie_sim/G2_NO_GRIPPER.urdf
+SRC_URDF := third_party/genie_sim/G2_crsB_omnipicker.urdf
 KIN := src/agibot_g2/urdf
+G2_EXTRACT := python3 tools/extract_chain.py --geometry tools/g2_geometry.json $(SRC_URDF)
 
 kinematics:
-	python3 tools/extract_chain.py $(SRC_URDF) arm_base_link arm_l_end_link g2_left_arm $(KIN)/g2_left_arm.urdf
-	python3 tools/extract_chain.py $(SRC_URDF) arm_base_link arm_r_end_link g2_right_arm $(KIN)/g2_right_arm.urdf
-	python3 tools/extract_chain.py $(SRC_URDF) base_link arm_base_link g2_body $(KIN)/g2_body.urdf
-	python3 tools/extract_chain.py $(SRC_URDF) head_base_link head_link3 g2_head $(KIN)/g2_head.urdf
+	$(G2_EXTRACT) arm_base_link arm_l_end_link g2_left_arm $(KIN)/g2_left_arm.urdf
+	$(G2_EXTRACT) arm_base_link arm_r_end_link g2_right_arm $(KIN)/g2_right_arm.urdf
+	$(G2_EXTRACT) base_link arm_base_link g2_body $(KIN)/g2_body.urdf
+	$(G2_EXTRACT) body_link5 head_link3 g2_head $(KIN)/g2_head.urdf
 	$(MAKE) x2-kinematics
 
 # X2 Ultra (nameplate "X2 Ultra") is description v1.3.0; X2 Ultra -N and X2 EDU are v1.4.0.

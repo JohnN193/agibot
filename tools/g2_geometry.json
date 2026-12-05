@@ -1,0 +1,80 @@
+{
+  "_comment": "Collision boxes for the G2 chains, sized by eye from Genie Sim's G2_NO_GRIPPER.urdf collision boxes and spheres. Meters. See tools/extract_chain.py.",
+  "min_length": 0.03,
+  "default": {
+    "x": 0.08
+  },
+  "links": {
+    "body_link1": {
+      "x": 0.15,
+      "y": 0.21
+    },
+    "body_link2": {
+      "x": 0.15,
+      "y": 0.2
+    },
+    "body_link4": {
+      "x": 0.15,
+      "y": 0.2
+    },
+    "body_link5": {
+      "x": 0.18,
+      "y": 0.26
+    },
+    "arm_l_link1": {
+      "x": 0.12
+    },
+    "arm_r_link1": {
+      "x": 0.12
+    },
+    "arm_l_link3": {
+      "x": 0.11
+    },
+    "arm_r_link3": {
+      "x": 0.11
+    },
+    "arm_l_link5": {
+      "x": 0.1
+    },
+    "arm_r_link5": {
+      "x": 0.1
+    },
+    "arm_l_link7": {
+      "x": 0.09
+    },
+    "arm_r_link7": {
+      "x": 0.09
+    },
+    "head_link1": {
+      "box": {
+        "size": [
+          0.08,
+          0.08,
+          0.24
+        ],
+        "xyz": [
+          0,
+          0,
+          -0.05
+        ]
+      }
+    },
+    "head_link3": {
+      "box": {
+        "size": [
+          0.19,
+          0.15,
+          0.18
+        ],
+        "xyz": [
+          0.012,
+          0,
+          0.037
+        ]
+      }
+    },
+    "head_link2": {
+      "skip": true
+    }
+  }
+}

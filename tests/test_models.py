@@ -136,11 +136,56 @@ def test_chains():
     assert Chain.load("g2_right_arm.urdf").joint_names == fake_gdk.ARM_R
     assert Chain.load("g2_head.urdf").joint_names == fake_gdk.HEAD
     assert Chain.load("g2_body.urdf").joint_names == fake_gdk.BODY
-    # Straight arm: shoulder 0.069 + 0.1745, upper arm 0.287, forearm 0.314, flange 0.088 along the base z.
+    # Straight arm: shoulder 0.069 + 0.1745, upper arm 0.332, forearm 0.278, flange 0.09 along the base z.
     m = left.forward([0.0] * 7)
-    assert math.dist([m[0][3], m[1][3], m[2][3]], [0, 0, 0]) == pytest.approx(
-        math.sqrt((0.069 + 0.1745 + 0.287 + 0.314 + 0.088) ** 2), abs=0.03
-    )
+    assert math.dist([m[0][3], m[1][3], m[2][3]], [0, 0, 0]) == pytest.approx(0.069 + 0.1745 + 0.332 + 0.278 + 0.09, abs=0.03)
+
+
+def test_chains_match_robot():
+    """Body + arm forward kinematics against the flange poses a G2 reported with these joint positions."""
+    body = Chain.load("g2_body.urdf")
+    q_body = [-0.10055571153904842, 0.17379171117282635, -0.06499215674306467, 0.0, 0.0]
+    cases = {
+        "g2_left_arm.urdf": (
+            [
+                1.526182253265562,
+                -1.6113279741102213,
+                1.3236964696853268,
+                1.0092217795268383,
+                0.2269450273482393,
+                0.6439080898438426,
+                0.13606289746296585,
+            ],
+            (0.42757806920940616, 0.27885958274906714, 0.8812227716124031),
+            (0.7330357951816466, 0.061115566469696, 0.675511899001135, 0.051059620301957404),
+        ),
+        "g2_right_arm.urdf": (
+            [
+                -1.7834226421736321,
+                -1.5547292762013667,
+                -1.4770753737140423,
+                0.9973077821794273,
+                0.06157063324275614,
+                1.0123120317609338,
+                0.06043860335819616,
+            ],
+            (0.302022866432092, -0.28956419373451786, 0.8463032247168771),
+            (0.7775131289561774, 0.06745281485055588, 0.6215309530144895, -0.06799063549057076),
+        ),
+    }
+    for urdf, (q_arm, pos, quat) in cases.items():
+        m = kinematics._mul(body.forward(q_body), Chain.load(urdf).forward(q_arm))
+        assert [m[0][3], m[1][3], m[2][3]] == pytest.approx(pos, abs=1e-4)
+        assert abs(sum(a * b for a, b in zip(matrix_to_quat(m), quat))) == pytest.approx(1.0, abs=1e-6)
+
+
+def test_chains_have_one_collision_per_link():
+    import xml.etree.ElementTree as ET
+
+    for urdf in ("g2_left_arm.urdf", "g2_right_arm.urdf", "g2_body.urdf", "g2_head.urdf"):
+        links = ET.fromstring(Chain.load(urdf).urdf).findall("link")
+        assert all(len(link.findall("collision")) <= 1 for link in links), urdf
+        assert sum(len(link.findall("collision")) for link in links) >= 2, urdf
 
 
 # --- arms ---
@@ -411,10 +456,10 @@ def test_fragment_head_frame_matches_urdf():
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     from extract_chain import extract
 
-    src = os.path.join(ROOT, "third_party", "genie_sim", "G2_NO_GRIPPER.urdf")
+    # The body ends at arm_base_link; the head chain starts at body_link5.
+    src = os.path.join(ROOT, "third_party", "genie_sim", "G2_crsB_omnipicker.urdf")
     to_arm = Chain(extract(src, "body_link5", "arm_base_link", "a").encode()).forward([])
-    to_head = Chain(extract(src, "body_link5", "head_base_link", "h").encode()).forward([])
-    rel = kinematics._mul(_mat_inv(to_arm), to_head)
+    rel = _mat_inv(to_arm)
 
     with open(os.path.join(ROOT, "g2_fragment_example.json")) as f:
         frame = next(c for c in json.load(f)["components"] if c["name"] == "head")["frame"]

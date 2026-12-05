@@ -1,13 +1,13 @@
 # Models viam:agibot:g2-left-arm, g2-right-arm, g2-head and g2-body
 
 Viam `arm` components for the G2's joint groups. They read joint states from
-`RobotBody.get_state("body_joint_states")` and move with `MotionControl.joint_control_request`.
+`Robot.get_joint_states` (`RobotBody.get_state("body_joint_states")` on older GDKs) and move with `Robot.joint_control_request`.
 
 | Model         | Joints | Kinematic chain |
 |---------------|--------|-----------------|
 | `g2-left-arm` | `idx21_arm_l_joint1` … `idx27_arm_l_joint7` | `arm_base_link` → `arm_l_end_link` (flange) |
 | `g2-right-arm`| `idx61_arm_r_joint1` … `idx67_arm_r_joint7` | `arm_base_link` → `arm_r_end_link` |
-| `g2-head`     | `idx11_head_joint1` … `idx13_head_joint3` (yaw, pitch, roll) | `head_base_link` → `head_link3` |
+| `g2-head`     | `idx11_head_joint1` … `idx13_head_joint3` (yaw, pitch, roll) | `body_link5` → `head_link3` |
 | `g2-body`     | `idx01_body_joint1` … `idx05_body_joint5` (legs and waist) | `base_link` → `arm_base_link` |
 
 Joint names are from Genie Sim's G2 description. If your robot reports different names, set

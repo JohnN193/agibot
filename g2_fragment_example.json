@@ -12,7 +12,18 @@
       "model": "viam:agibot:g2-base",
       "attributes": {},
       "frame": {
-        "parent": "world"
+        "parent": "world",
+        "geometry": {
+          "type": "box",
+          "x": 627,
+          "y": 646,
+          "z": 326,
+          "translation": {
+            "x": 11,
+            "y": 5,
+            "z": 163
+          }
+        }
       }
     },
     {
@@ -50,8 +61,8 @@
       "frame": {
         "parent": "body",
         "translation": {
-          "x": -13.211,
-          "y": -51.26,
+          "x": 0,
+          "y": 308.5,
           "z": 0
         },
         "orientation": {
@@ -75,7 +86,18 @@
         "translation": {
           "x": 0,
           "y": 0,
-          "z": 136.18
+          "z": 143.08
+        },
+        "geometry": {
+          "type": "box",
+          "x": 90,
+          "y": 120,
+          "z": 140,
+          "translation": {
+            "x": 0,
+            "y": 0,
+            "z": -70
+          }
         }
       }
     },
@@ -89,7 +111,18 @@
         "translation": {
           "x": 0,
           "y": 0,
-          "z": 136.18
+          "z": 143.08
+        },
+        "geometry": {
+          "type": "box",
+          "x": 90,
+          "y": 120,
+          "z": 140,
+          "translation": {
+            "x": 0,
+            "y": 0,
+            "z": -70
+          }
         }
       }
     },

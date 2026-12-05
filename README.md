@@ -54,10 +54,10 @@ world
 └── base                 chassis, on the ground (base_link)
     └── body             waist and legs; its end is arm_base_link (the shoulders)
         ├── left-arm     arm_base_link → left flange (arm_l_end_link)
-        │   └── left-gripper   gripper center, 136 mm past the flange
+        │   └── left-gripper   gripper center, 143 mm past the flange
         ├── right-arm    arm_base_link → right flange (arm_r_end_link)
         │   └── right-gripper
-        └── head         neck (head_base_link → head_link3)
+        └── head         neck (body_link5 → head_link3)
 ```
 
 The cameras, lidars and odometry have no frames in the example: the description this module uses has
@@ -65,11 +65,17 @@ no camera or lidar mounting offsets.
 
 ## Kinematics
 
-The arm, head and body kinematics come from Genie Sim's `G2_NO_GRIPPER.urdf`
+The arm, head and body kinematics come from Genie Sim's `G2_crsB_omnipicker.urdf`
 ([AgibotTech/genie_sim](https://github.com/AgibotTech/genie_sim), MPL-2.0), split into one chain per
 model by `tools/extract_chain.py` (`make kinematics`). See [`third_party/genie_sim`](third_party/genie_sim).
-Genie Sim notes that G2 hardware revisions differ in joint coordinates (its gripper model, for example,
-has the head 136 mm higher), so check the chains against your robot. Each arm model accepts a
+On a G2 with omnipicker grippers, body plus arm forward kinematics from this description match the
+flange poses the robot's own motion controller reports to within 0.1 mm (`test_chains_match_robot`).
+Other G2 revisions differ in joint coordinates (Genie Sim's `G2_NO_GRIPPER.urdf` puts the flanges
+about 650 mm lower), so check the chains against your robot.
+
+The description has no meshes, so each chain carries one collision box per link for Viam's 3D
+visualizer and motion planning, sized in `tools/g2_geometry.json`. The example fragment adds boxes
+for the chassis and grippers. Each arm model accepts a
 `model_path` to use your own URDF.
 
 # AgiBot X2
