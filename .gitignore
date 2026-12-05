@@ -41,3 +41,6 @@ venv/
 dist/
 .pytest_cache/
 .ruff_cache/
+
+# viam module reload
+.VIAM_RELOAD_ARCHIVE.tar.gz
