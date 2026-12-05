@@ -1,0 +1,207 @@
+"""An in-memory stand-in for ``agibot_gdk``, shaped like the GDK's documented Python API."""
+
+import enum
+import struct
+from types import SimpleNamespace
+
+ARM_L = [f"idx2{i}_arm_l_joint{i}" for i in range(1, 8)]
+ARM_R = [f"idx6{i}_arm_r_joint{i}" for i in range(1, 8)]
+HEAD = [f"idx1{i}_head_joint{i}" for i in range(1, 4)]
+BODY = [f"idx0{i}_body_joint{i}" for i in range(1, 6)]
+
+
+class CameraType(enum.Enum):
+    kHeadCenterFisheye = 0
+    kHeadLeftFisheye = 1
+    kHeadRightFisheye = 2
+    kHeadStereoLeft = 3
+    kHeadStereoRight = 4
+    kHandLeft = 5
+    kHandRight = 6
+    kHeadColor = 7
+    kHeadDepth = 8
+
+
+class LidarType(enum.Enum):
+    kLidarChest = 0
+    kLidarFront = 1
+    kLidarBack = 2
+
+
+class ImuType(enum.Enum):
+    kImuChest = 0
+    kImuFront = 1
+    kImuBack = 2
+    kImuChassis = 3
+
+
+class JointControlReq:
+    def __init__(self):
+        self.uuid = ""
+        self.life_time = 0.0
+        self.joint_names = []
+        self.joint_positions = []
+        self.joint_velocities = []
+
+
+def _xyz(**kw):
+    return SimpleNamespace(x=0.0, y=0.0, z=0.0, **kw)
+
+
+class NaviReq:
+    def __init__(self):
+        self.target = SimpleNamespace(position=_xyz(), orientation=_xyz(w=1.0))
+        self.timestamp_ns = 0
+
+
+class World:
+    """Shared robot state for all fake interfaces."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.joints = {n: 0.0 for n in ARM_L + ARM_R + HEAD + BODY}
+        self.joint_requests = []
+        self.direct_moves = []
+        self.gripper_effort = 0.0
+        self.images = {}
+        self.cloud = None
+        self.odom = None
+        self.pnc_requests = []
+        self.task = {"task_id": 0, "state": 0, "message": ""}
+        self.task_polls_until_done = 2
+        self.stuck_joint = None
+
+
+WORLD = World()
+
+
+class RobotBody:
+    def get_state(self, key):
+        if key == "body_joint_states":
+            return {
+                "nums": len(WORLD.joints),
+                "states": [{"name": n, "position": p, "velocity": 0.0, "effort": 0.0} for n, p in WORLD.joints.items()],
+            }
+        if key == "whole_body_status":
+            return {"right_arm_error": 0, "left_arm_error": 0, "chassis_error": 0}
+        raise KeyError(key)
+
+    def get_end_state(self, key):
+        joint = {"id": 1, "enable": True, "position": 10.0, "velocity": 0.0, "effort": WORLD.gripper_effort}
+        side = {"controlled": True, "type": 1, "names": ["gripper"], "end_states": [joint]}
+        return {"left_end_state": side, "right_end_state": side}
+
+    def direct_move(self, key, action):
+        WORLD.direct_moves.append((key, action))
+        return 0
+
+
+class MotionControl:
+    def joint_control_request(self, req):
+        WORLD.joint_requests.append(req)
+        for n, p in zip(req.joint_names, req.joint_positions):
+            if n != WORLD.stuck_joint:
+                WORLD.joints[n] = p
+        return 0
+
+    def get_motion_control_status(self):
+        return SimpleNamespace(
+            mode=1, error_code=0, error_msg="", frame_names=["arm_l_end_link"], collision_pairs_1=[], collision_pairs_2=[]
+        )
+
+
+class Camera:
+    def get_latest_image(self, camera_type, timeout):
+        return WORLD.images.get(camera_type)
+
+    def get_image_shape(self, camera_type):
+        img = WORLD.images.get(camera_type)
+        return (img.width, img.height) if img else (0, 0)
+
+    def get_image_fps(self, camera_type):
+        return 30.0
+
+
+class Lidar:
+    def get_latest_pointcloud(self, lidar_type, timeout):
+        return WORLD.cloud
+
+
+class Imu:
+    def get_latest_imu(self, imu_type, timeout):
+        return SimpleNamespace(
+            timestamp_ns=1,
+            orientation=_xyz(w=1.0),
+            angular_velocity=SimpleNamespace(x=0.0, y=0.0, z=1.0),
+            linear_acceleration=SimpleNamespace(x=0.0, y=0.0, z=9.8),
+        )
+
+
+class Slam:
+    def get_odom_info(self):
+        return WORLD.odom
+
+    def get_slam_state(self):
+        return SimpleNamespace(state=1, message="localized")
+
+
+class Pnc:
+    def get_task_state(self):
+        t = WORLD.task
+        if t["state"] == 2:
+            WORLD.task_polls_until_done -= 1
+            if WORLD.task_polls_until_done <= 0:
+                t["state"] = 9
+        return SimpleNamespace(**t)
+
+    def _start(self, kind, req):
+        WORLD.pnc_requests.append((kind, req))
+        WORLD.task = {"task_id": WORLD.task["task_id"] + 1, "state": 2, "message": ""}
+        return 0
+
+    def relative_move(self, req):
+        return self._start("relative", req)
+
+    def normal_navi(self, req):
+        return self._start("normal", req)
+
+    def cancel_task(self):
+        WORLD.task["state"] = 7
+        return 0
+
+
+class Map:
+    def get_all_map(self):
+        return SimpleNamespace(maps=[SimpleNamespace(id=1, name="lab")], count=1)
+
+
+def image(width, height, data, encoding="UNCOMPRESSED", color_format="RGB", bit_depth=8):
+    return SimpleNamespace(
+        timestamp_ns=1_700_000_000_000_000_000,
+        width=width,
+        height=height,
+        encoding=encoding,
+        color_format=color_format,
+        bit_depth=bit_depth,
+        data=data,
+    )
+
+
+def cloud(points, pad=4):
+    """A PointCloud2-style cloud of float32 x, y, z, intensity with ``pad`` bytes of padding per point."""
+    step = 16 + pad
+    data = b"".join(struct.pack("<ffff", *p) + b"\0" * pad for p in points)
+    fields = [SimpleNamespace(name=n, offset=4 * i, datatype=7, count=1) for i, n in enumerate(["x", "y", "z", "intensity"])]
+    return SimpleNamespace(
+        timestamp_ns=1,
+        width=len(points),
+        height=1,
+        point_step=step,
+        row_step=step * len(points),
+        is_bigendian=False,
+        is_dense=False,
+        fields=fields,
+        data=data,
+    )

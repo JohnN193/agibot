@@ -1,0 +1,322 @@
+import io
+import json
+import math
+import os
+import random
+import struct
+
+import fake_gdk
+import pytest
+from PIL import Image
+from viam.components.arm import JointPositions
+from viam.media.video import CameraMimeType, ViamImage
+from viam.proto.app.robot import ComponentConfig
+from viam.resource.registry import Registry
+from viam.utils import dict_to_struct
+
+from agibot_g2 import arm, base, camera, g2, gripper, kinematics, lidar, movement_sensor
+from agibot_g2.kinematics import Chain, matrix_to_quat, quat_to_ov
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+ALL = [
+    arm.G2LeftArm,
+    arm.G2RightArm,
+    arm.G2Head,
+    arm.G2Body,
+    gripper.G2LeftGripper,
+    gripper.G2RightGripper,
+    camera.G2Camera,
+    lidar.G2Lidar,
+    movement_sensor.G2MovementSensor,
+    base.G2Base,
+    g2.G2,
+]
+
+
+def cfg(name="x", **attrs):
+    return ComponentConfig(name=name, attributes=dict_to_struct(attrs))
+
+
+def make(cls, **attrs):
+    c = cfg(**attrs)
+    cls.validate_config(c)
+    return cls.new(c, {})
+
+
+def test_meta_lists_every_registered_model():
+    with open(os.path.join(ROOT, "meta.json")) as f:
+        meta = json.load(f)
+    in_meta = {m["model"] for m in meta["models"]}
+    registered = {str(c.MODEL) for c in ALL}
+    assert in_meta == registered
+    for m in meta["models"]:
+        assert os.path.exists(os.path.join(ROOT, m["markdown_link"])), m["markdown_link"]
+    for c in ALL:
+        assert not c.__abstractmethods__, (c, c.__abstractmethods__)
+        Registry.lookup_resource_creator(c.API, c.MODEL)
+
+
+# --- kinematics ---
+
+
+def _quat_mul(a, b):
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    return (
+        w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+        w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+        w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+        w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+    )
+
+
+def _rz(a):
+    return (math.cos(a / 2), 0.0, 0.0, math.sin(a / 2))
+
+
+def _ry(a):
+    return (math.cos(a / 2), 0.0, math.sin(a / 2), 0.0)
+
+
+def test_quat_to_ov_known_values():
+    assert quat_to_ov((1, 0, 0, 0)) == pytest.approx((0, 0, 1, 0), abs=1e-9)
+    assert quat_to_ov(_rz(math.radians(90))) == pytest.approx((0, 0, 1, 90), abs=1e-9)
+    # Pitched 90 degrees about y: z points along +x.
+    assert quat_to_ov(_ry(math.radians(90))) == pytest.approx((1, 0, 0, 0), abs=1e-9)
+    # Pointing straight down keeps the roll angle.
+    q = _quat_mul(_ry(math.pi), _rz(math.radians(30)))
+    assert quat_to_ov(q) == pytest.approx((0, 0, -1, 30), abs=1e-6)
+
+
+def test_quat_to_ov_round_trip():
+    rng = random.Random(1)
+    for _ in range(200):
+        lat, lon, theta = rng.uniform(0.05, math.pi - 0.05), rng.uniform(-math.pi, math.pi), rng.uniform(-math.pi, math.pi)
+        q = _quat_mul(_quat_mul(_rz(lon), _ry(lat)), _rz(theta))
+        ox, oy, oz, th = quat_to_ov(q)
+        assert (ox, oy, oz) == pytest.approx((math.sin(lat) * math.cos(lon), math.sin(lat) * math.sin(lon), math.cos(lat)), abs=1e-9)
+        assert th == pytest.approx(math.degrees(theta), abs=1e-6)
+
+
+def test_matrix_to_quat_matches_axis_angle():
+    for angle in (0.3, 2.0, 3.0, -2.5):
+        for axis in ((1, 0, 0), (0, 1, 0), (0, 0, 1)):
+            q = matrix_to_quat(kinematics._axis_angle(axis, angle))
+            expected = (math.cos(angle / 2), *(a * math.sin(angle / 2) for a in axis))
+            sign = 1 if q[0] * expected[0] + sum(a * b for a, b in zip(q[1:], expected[1:])) > 0 else -1
+            assert tuple(sign * v for v in q) == pytest.approx(expected, abs=1e-9)
+
+
+def test_chains():
+    left = Chain.load("g2_left_arm.urdf")
+    assert left.joint_names == fake_gdk.ARM_L
+    assert Chain.load("g2_right_arm.urdf").joint_names == fake_gdk.ARM_R
+    assert Chain.load("g2_head.urdf").joint_names == fake_gdk.HEAD
+    assert Chain.load("g2_body.urdf").joint_names == fake_gdk.BODY
+    # Straight arm: shoulder 0.069 + 0.1745, upper arm 0.287, forearm 0.314, flange 0.088 along the base z.
+    m = left.forward([0.0] * 7)
+    assert math.dist([m[0][3], m[1][3], m[2][3]], [0, 0, 0]) == pytest.approx(
+        math.sqrt((0.069 + 0.1745 + 0.287 + 0.314 + 0.088) ** 2), abs=0.03
+    )
+
+
+# --- arms ---
+
+
+async def test_arm_moves_and_reads(fake):
+    a = make(arm.G2LeftArm, speed_degs_per_sec=30)
+    await a.move_to_joint_positions(JointPositions(values=[10, 20, 0, -30, 0, 0, 0]))
+    got = (await a.get_joint_positions()).values
+    assert got == pytest.approx([10, 20, 0, -30, 0, 0, 0])
+    req = fake.joint_requests[-1]
+    assert req.joint_names == fake_gdk.ARM_L
+    assert req.joint_velocities == pytest.approx([math.radians(30)] * 7)
+    pose = await a.get_end_position()
+    assert pose.o_x**2 + pose.o_y**2 + pose.o_z**2 == pytest.approx(1.0)
+    fmt, data = await a.get_kinematics()
+    assert b"idx21_arm_l_joint1" in data
+    assert not await a.is_moving()
+
+
+async def test_arm_rejects_out_of_limits(fake):
+    a = make(arm.G2RightArm)
+    with pytest.raises(ValueError, match="outside"):
+        await a.move_to_joint_positions(JointPositions(values=[0, 0, 0, 90, 0, 0, 0]))
+    assert fake.joint_requests == []
+
+
+async def test_arm_reports_stall(fake, monkeypatch):
+    monkeypatch.setattr(arm, "STALL_TIMEOUT_S", 0.5)
+    fake.stuck_joint = fake_gdk.HEAD[0]
+    h = make(arm.G2Head)
+    with pytest.raises(RuntimeError, match="stopped"):
+        await h.move_to_joint_positions(JointPositions(values=[20, 0, 0]))
+
+
+async def test_read_only_body(fake):
+    b = make(arm.G2Body, read_only=True)
+    with pytest.raises(PermissionError):
+        await b.move_to_joint_positions(JointPositions(values=[0] * 5))
+    assert len((await b.get_joint_positions()).values) == 5
+
+
+# --- grippers ---
+
+
+async def test_gripper_sides(fake):
+    left = make(gripper.G2LeftGripper, settle_sec=0.3)
+    right = make(gripper.G2RightGripper, settle_sec=0.3)
+    await left.open()
+    key, action = fake.direct_moves[-1]
+    assert key == "gripper"
+    assert set(action) == {"left_ee_state"}
+    assert action["left_ee_state"]["joint_position"] == 0.0
+    fake.gripper_effort = 1.0
+    assert await right.grab() is True
+    _, action = fake.direct_moves[-1]
+    assert action["left_ee_state"]["joint_position"] == 0.0
+    assert action["right_ee_state"]["joint_position"] == 1.0
+
+
+# --- cameras ---
+
+
+async def test_camera_rgb_and_bgr(fake):
+    fake.images[fake_gdk.CameraType.kHeadColor] = fake_gdk.image(8, 8, bytes([255, 0, 0]) * 64, color_format="BGR")
+    c = make(camera.G2Camera, camera="head_color")
+    images, meta = await c.get_images()
+    assert images[0].mime_type == CameraMimeType.JPEG
+    px = Image.open(io.BytesIO(images[0].data)).convert("RGB").getpixel((0, 0))
+    assert px[2] > 200 and px[0] < 60  # BGR blue stays blue
+    assert meta.captured_at.ToNanoseconds() == 1_700_000_000_000_000_000
+
+
+async def test_camera_jpeg_passthrough(fake):
+    fake.images[fake_gdk.CameraType.kHandLeft] = fake_gdk.image(1, 1, b"\xff\xd8jpeg", encoding="JPEG")
+    c = make(camera.G2Camera, camera="hand_left")
+    images, _ = await c.get_images()
+    assert images[0].data == b"\xff\xd8jpeg"
+
+
+async def test_camera_depth(fake):
+    mm = [100, 200, 300, 65535, 0, 7]
+    fake.images[fake_gdk.CameraType.kHeadDepth] = fake_gdk.image(3, 2, struct.pack("<6H", *mm), color_format="GRAY16", bit_depth=16)
+    c = make(camera.G2Camera, camera="head_depth")
+    images, _ = await c.get_images()
+    assert images[0].mime_type == CameraMimeType.VIAM_RAW_DEPTH
+    assert ViamImage(images[0].data, CameraMimeType.VIAM_RAW_DEPTH).bytes_to_depth_array() == [mm[:3], mm[3:]]
+
+
+async def test_camera_rejects_unknown():
+    with pytest.raises(ValueError):
+        camera.G2Camera.validate_config(cfg(camera="nope"))
+
+
+# --- lidar ---
+
+
+async def test_lidar_pcd(fake):
+    nan = float("nan")
+    fake.cloud = fake_gdk.cloud([(1, 2, 3, 9), (nan, 0, 0, 0), (4, 5, 6, 7)])
+    lid = make(lidar.G2Lidar, lidar="front")
+    data, mime = await lid.get_point_cloud()
+    assert mime == CameraMimeType.PCD
+    header, body = data.split(b"DATA binary\n")
+    assert b"POINTS 2" in header and b"FIELDS x y z intensity" in header
+    assert struct.unpack("<8f", body) == (1, 2, 3, 9, 4, 5, 6, 7)
+
+
+# --- movement sensor ---
+
+
+def _odom(x=0.0, y=0.0, yaw=0.0):
+    from types import SimpleNamespace as N
+
+    q = N(x=0.0, y=0.0, z=math.sin(yaw / 2), w=math.cos(yaw / 2))
+    return N(
+        pose=N(pose=N(position=N(x=x, y=y, z=0.0), orientation=q)),
+        twist=N(twist=N(linear=N(x=0.5, y=0.0, z=0.0), angular=N(x=0.0, y=0.0, z=0.1))),
+        is_stationary=False,
+        loc_confidence=90,
+    )
+
+
+async def test_movement_sensor(fake):
+    fake.odom = _odom(1.0, 2.0, math.radians(45))
+    s = make(movement_sensor.G2MovementSensor)
+    o = await s.get_orientation()
+    assert (o.o_z, o.theta) == pytest.approx((1.0, 45.0))
+    assert (await s.get_linear_velocity()).x == 0.5
+    assert (await s.get_angular_velocity()).z == pytest.approx(math.degrees(1.0))
+    r = await s.get_readings()
+    assert r["position_meters"] == {"x": 1.0, "y": 2.0, "z": 0.0}
+    assert r["loc_confidence"] == 90
+
+
+# --- base ---
+
+
+async def test_base_move_straight_and_spin(fake):
+    b = make(base.G2Base)
+    await b.move_straight(500, 200)
+    kind, req = fake.pnc_requests[-1]
+    assert kind == "relative"
+    assert req.target.position.x == pytest.approx(0.5)
+    fake.task_polls_until_done = 2
+    await b.spin(90, 45)
+    _, req = fake.pnc_requests[-1]
+    assert req.target.orientation.z == pytest.approx(math.sin(math.radians(45)))
+    with pytest.raises(NotImplementedError):
+        await b.set_velocity(None, None)
+
+
+async def test_base_falls_back_to_normal_navi(fake, monkeypatch):
+    monkeypatch.delattr(fake_gdk.Pnc, "relative_move")
+    fake.odom = _odom(1.0, 0.0, math.radians(90))
+    b = make(base.G2Base)
+    await b.move_straight(1000, 100)
+    kind, req = fake.pnc_requests[-1]
+    assert kind == "normal"
+    assert (req.target.position.x, req.target.position.y) == pytest.approx((1.0, 1.0))
+
+
+# --- generic ---
+
+
+async def test_g2_commands(fake):
+    g = make(g2.G2)
+    st = await g.do_command({"command": "status"})
+    assert st["motion_control"]["mode_name"] == "servo"
+    assert st["whole_body"]["chassis_error"] == 0
+    r = await g.do_command({"command": "joint_control", "joint_names": [fake_gdk.HEAD[0]], "positions_rad": [0.2]})
+    assert r["ok"] is True
+    assert fake.joints[fake_gdk.HEAD[0]] == 0.2
+    assert (await g.do_command({"command": "maps"}))["count"] == 1
+    assert (await g.do_command({"command": "slam_state"}))["message"] == "localized"
+    res = await g.do_command({"command": "relative_move", "x_m": 1.0})
+    assert res["state_name"] == "success"
+
+
+def _mat_inv(m):
+    r = [[m[j][i] for j in range(3)] for i in range(3)]
+    t = [-sum(r[i][k] * m[k][3] for k in range(3)) for i in range(3)]
+    return [r[0] + [t[0]], r[1] + [t[1]], r[2] + [t[2]], [0, 0, 0, 1]]
+
+
+def test_fragment_head_frame_matches_urdf():
+    import sys
+
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    from extract_chain import extract
+
+    src = os.path.join(ROOT, "third_party", "genie_sim", "G2_NO_GRIPPER.urdf")
+    to_arm = Chain(extract(src, "body_link5", "arm_base_link", "a").encode()).forward([])
+    to_head = Chain(extract(src, "body_link5", "head_base_link", "h").encode()).forward([])
+    rel = kinematics._mul(_mat_inv(to_arm), to_head)
+
+    with open(os.path.join(ROOT, "g2_fragment_example.json")) as f:
+        frame = next(c for c in json.load(f)["components"] if c["name"] == "head")["frame"]
+    t = frame["translation"]
+    assert [rel[0][3] * 1000, rel[1][3] * 1000, rel[2][3] * 1000] == pytest.approx([t["x"], t["y"], t["z"]], abs=0.01)
+    ov = frame["orientation"]["value"]
+    assert quat_to_ov(matrix_to_quat(rel)) == pytest.approx((ov["x"], ov["y"], ov["z"], ov["th"]), abs=1e-6)

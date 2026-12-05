@@ -1,0 +1,189 @@
+"""Camera model for the G2's cameras, through ``agibot_gdk.Camera``."""
+
+import io
+import struct
+import sys
+from array import array
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from PIL import Image
+from typing_extensions import Self
+from viam.components.camera import Camera
+from viam.logging import getLogger
+from viam.media.video import CameraMimeType, NamedImage
+from viam.proto.app.robot import ComponentConfig
+from viam.proto.common import ResourceName, ResponseMetadata
+from viam.proto.component.camera import IntrinsicParameters
+from viam.resource.base import ResourceBase
+from viam.resource.easy_resource import EasyResource
+from viam.utils import ValueTypes, struct_to_dict
+
+from . import gdk
+
+LOGGER = getLogger(__name__)
+
+# Config name -> agibot_gdk.CameraType member.
+CAMERAS: Dict[str, str] = {
+    "head_color": "kHeadColor",
+    "head_depth": "kHeadDepth",
+    "head_stereo_left": "kHeadStereoLeft",
+    "head_stereo_right": "kHeadStereoRight",
+    "head_center_fisheye": "kHeadCenterFisheye",
+    "head_left_fisheye": "kHeadLeftFisheye",
+    "head_right_fisheye": "kHeadRightFisheye",
+    "hand_left": "kHandLeft",
+    "hand_right": "kHandRight",
+}
+DEPTH_CAMERAS = {"head_depth"}
+
+
+def depth_bytes(width: int, height: int, mm: Sequence[int]) -> bytes:
+    """Encode a depth map (uint16 millimeters, row-major) in Viam's ``image/vnd.viam.dep`` format."""
+    data = array("H", mm)
+    if sys.byteorder == "little":
+        data.byteswap()
+    return b"DEPTHMAP" + struct.pack(">QQ", width, height) + data.tobytes()
+
+
+def _uint16(raw: bytes, big_endian: bool = False) -> array:
+    data = array("H")
+    data.frombytes(raw[: len(raw) - len(raw) % 2])
+    if big_endian != (sys.byteorder == "big"):
+        data.byteswap()
+    return data
+
+
+def convert(img: Any, depth: bool, jpeg_quality: int = 85) -> Tuple[bytes, CameraMimeType]:
+    """Turn an ``agibot_gdk`` Image into bytes and a Viam mime type."""
+    encoding = str(gdk.get(img, "encoding", "UNCOMPRESSED")).upper()
+    fmt = str(gdk.get(img, "color_format", "RGB")).upper()
+    bit_depth = int(gdk.get(img, "bit_depth", 8) or 8)
+    width = int(gdk.get(img, "width", 0))
+    height = int(gdk.get(img, "height", 0))
+    data = bytes(gdk.get(img, "data", b""))
+
+    if encoding in ("JPEG", "JPG") and not depth:
+        return data, CameraMimeType.JPEG
+    if encoding == "PNG":
+        if not depth:
+            return data, CameraMimeType.PNG
+        pil = Image.open(io.BytesIO(data))
+        width, height = pil.size
+        if pil.mode not in ("I;16", "I;16B", "I"):
+            pil = pil.convert("I")
+        return depth_bytes(width, height, [min(65535, max(0, int(v))) for v in pil.getdata()]), CameraMimeType.VIAM_RAW_DEPTH
+    if encoding != "UNCOMPRESSED":
+        raise ValueError(f"unsupported image encoding {encoding!r}")
+
+    if depth:
+        if bit_depth == 16:
+            return depth_bytes(width, height, _uint16(data)), CameraMimeType.VIAM_RAW_DEPTH
+        if bit_depth == 32:  # float meters
+            meters = array("f")
+            meters.frombytes(data[: len(data) - len(data) % 4])
+            mm = [0 if v != v else min(65535, max(0, int(v * 1000))) for v in meters]
+            return depth_bytes(width, height, mm), CameraMimeType.VIAM_RAW_DEPTH
+        raise ValueError(f"unsupported depth bit depth {bit_depth}")
+
+    if fmt in ("GRAY8", "GRAY", "MONO8"):
+        pil = Image.frombytes("L", (width, height), data)
+    elif fmt in ("RGB", "BGR"):
+        pil = Image.frombytes("RGB", (width, height), data, "raw", fmt)
+    else:
+        raise ValueError(f"unsupported color format {fmt!r}")
+    out = io.BytesIO()
+    pil.save(out, format="JPEG", quality=jpeg_quality)
+    return out.getvalue(), CameraMimeType.JPEG
+
+
+class G2Camera(Camera, EasyResource):
+    MODEL: ClassVar[Any] = "viam:agibot:g2-camera"
+
+    def __init__(self, name: str):
+        super().__init__(name)
+        self.camera = "head_color"
+        self.timeout_ms = 1000.0
+        self.jpeg_quality = 85
+
+    @classmethod
+    def new(cls, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]) -> Self:
+        c = cls(config.name)
+        c.reconfigure(config, dependencies)
+        return c
+
+    @classmethod
+    def validate_config(cls, config: ComponentConfig):
+        attrs = struct_to_dict(config.attributes)
+        cam = attrs.get("camera", "head_color")
+        if cam not in CAMERAS:
+            raise ValueError(f"camera must be one of {sorted(CAMERAS)}, got {cam!r}")
+        return [], []
+
+    def reconfigure(self, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]):
+        attrs = struct_to_dict(config.attributes)
+        self.camera = str(attrs.get("camera", "head_color"))
+        self.timeout_ms = float(attrs.get("timeout_ms", 1000.0))
+        self.jpeg_quality = int(attrs.get("jpeg_quality", 85))
+
+    @property
+    def depth(self) -> bool:
+        return self.camera in DEPTH_CAMERAS
+
+    def _type(self) -> Any:
+        return gdk.enum("CameraType", CAMERAS[self.camera])
+
+    async def _latest(self) -> Any:
+        img = await gdk.call("Camera", "get_latest_image", self._type(), self.timeout_ms)
+        if img is None:
+            raise TimeoutError(f"no image from {self.camera} within {self.timeout_ms:.0f} ms")
+        return img
+
+    async def get_images(
+        self,
+        *,
+        filter_source_names: Optional[Sequence[str]] = None,
+        extra: Optional[Dict[str, Any]] = None,
+        timeout: Optional[float] = None,
+        **kwargs,
+    ) -> Tuple[List[NamedImage], ResponseMetadata]:
+        if filter_source_names and self.camera not in filter_source_names:
+            return [], ResponseMetadata()
+        img = await self._latest()
+        data, mime = await gdk.run(lambda: convert(img, self.depth, self.jpeg_quality))
+        meta = ResponseMetadata()
+        ts = int(gdk.get(img, "timestamp_ns", 0) or 0)
+        if ts > 0:
+            meta.captured_at.FromNanoseconds(ts)
+        return [NamedImage(self.camera, data, mime)], meta
+
+    async def get_point_cloud(
+        self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
+    ) -> Tuple[bytes, str]:
+        raise NotImplementedError("use the g2-lidar model for point clouds")
+
+    async def get_properties(self, *, timeout: Optional[float] = None, **kwargs) -> Camera.Properties:
+        props = Camera.Properties(
+            supports_pcd=False,
+            mime_types=[CameraMimeType.VIAM_RAW_DEPTH if self.depth else CameraMimeType.JPEG],
+        )
+        try:
+            shape = await gdk.call("Camera", "get_image_shape", self._type())
+            fps = await gdk.call("Camera", "get_image_fps", self._type())
+            if shape:
+                props.intrinsic_parameters.CopyFrom(IntrinsicParameters(width_px=int(shape[0]), height_px=int(shape[1])))
+            if fps:
+                props.frame_rate = float(fps)
+        except Exception as e:  # noqa: BLE001 - properties are best effort
+            LOGGER.debug("camera properties: %s", e)
+        return props
+
+    async def do_command(self, command: Mapping[str, ValueTypes], *, timeout: Optional[float] = None, **kwargs) -> Mapping[str, ValueTypes]:
+        cmd = command.get("command")
+        if cmd == "latency":
+            stats = await gdk.call("Camera", "get_image_latency", self._type(), float(command.get("window_sec", 1.0)))  # type: ignore[arg-type]
+            return {"max_latency_ms": gdk.get(stats, "max_latency_ms"), "avg_latency_ms": gdk.get(stats, "avg_latency_ms")}
+        if cmd == "info":
+            shape = await gdk.call("Camera", "get_image_shape", self._type())
+            fps = await gdk.call("Camera", "get_image_fps", self._type())
+            return {"camera": self.camera, "width": shape[0] if shape else None, "height": shape[1] if shape else None, "fps": fps}
+        raise NotImplementedError(f"unknown command {cmd!r}; supported: latency, info")

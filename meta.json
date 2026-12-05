@@ -1,0 +1,87 @@
+{
+  "$schema": "https://dl.viam.dev/module.schema.json",
+  "module_id": "viam:agibot",
+  "visibility": "public",
+  "url": "https://github.com/viam-modules/agibot",
+  "description": "Viam module for the AgiBot G2 (Genie 02) wheeled humanoid, built on the AgiBot GDK",
+  "markdown_link": "README.md",
+  "models": [
+    {
+      "api": "rdk:component:generic",
+      "model": "viam:agibot:g2",
+      "markdown_link": "viam_agibot_g2.md",
+      "short_description": "Whole-robot status plus SLAM, map and navigation commands"
+    },
+    {
+      "api": "rdk:component:arm",
+      "model": "viam:agibot:g2-left-arm",
+      "markdown_link": "viam_agibot_g2-arm.md",
+      "short_description": "Left 7-DoF arm joint control"
+    },
+    {
+      "api": "rdk:component:arm",
+      "model": "viam:agibot:g2-right-arm",
+      "markdown_link": "viam_agibot_g2-arm.md",
+      "short_description": "Right 7-DoF arm joint control"
+    },
+    {
+      "api": "rdk:component:arm",
+      "model": "viam:agibot:g2-head",
+      "markdown_link": "viam_agibot_g2-arm.md",
+      "short_description": "3-DoF head (neck) joint control"
+    },
+    {
+      "api": "rdk:component:arm",
+      "model": "viam:agibot:g2-body",
+      "markdown_link": "viam_agibot_g2-arm.md",
+      "short_description": "5-DoF waist and legs; frame parent for the arms"
+    },
+    {
+      "api": "rdk:component:gripper",
+      "model": "viam:agibot:g2-left-gripper",
+      "markdown_link": "viam_agibot_g2-gripper.md",
+      "short_description": "Left end-effector gripper"
+    },
+    {
+      "api": "rdk:component:gripper",
+      "model": "viam:agibot:g2-right-gripper",
+      "markdown_link": "viam_agibot_g2-gripper.md",
+      "short_description": "Right end-effector gripper"
+    },
+    {
+      "api": "rdk:component:camera",
+      "model": "viam:agibot:g2-camera",
+      "markdown_link": "viam_agibot_g2-camera.md",
+      "short_description": "Any of the G2's head, fisheye and wrist cameras, including head depth"
+    },
+    {
+      "api": "rdk:component:camera",
+      "model": "viam:agibot:g2-lidar",
+      "markdown_link": "viam_agibot_g2-lidar.md",
+      "short_description": "Point clouds from the front, back or chest lidar"
+    },
+    {
+      "api": "rdk:component:movement_sensor",
+      "model": "viam:agibot:g2-movementsensor",
+      "markdown_link": "viam_agibot_g2-movementsensor.md",
+      "short_description": "Chassis odometry and IMU"
+    },
+    {
+      "api": "rdk:component:base",
+      "model": "viam:agibot:g2-base",
+      "markdown_link": "viam_agibot_g2-base.md",
+      "short_description": "Chassis moves and spins through GDK navigation"
+    }
+  ],
+  "entrypoint": "run.sh",
+  "first_run": "",
+  "build": {
+    "build": "./build.sh",
+    "setup": "",
+    "path": "dist/archive.tar.gz",
+    "arch": [
+      "linux/amd64",
+      "linux/arm64"
+    ]
+  }
+}

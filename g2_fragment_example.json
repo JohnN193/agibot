@@ -1,0 +1,151 @@
+{
+  "components": [
+    {
+      "name": "g2",
+      "api": "rdk:component:generic",
+      "model": "viam:agibot:g2",
+      "attributes": {}
+    },
+    {
+      "name": "base",
+      "api": "rdk:component:base",
+      "model": "viam:agibot:g2-base",
+      "attributes": {},
+      "frame": {
+        "parent": "world"
+      }
+    },
+    {
+      "name": "body",
+      "api": "rdk:component:arm",
+      "model": "viam:agibot:g2-body",
+      "attributes": {},
+      "frame": {
+        "parent": "base"
+      }
+    },
+    {
+      "name": "left-arm",
+      "api": "rdk:component:arm",
+      "model": "viam:agibot:g2-left-arm",
+      "attributes": {},
+      "frame": {
+        "parent": "body"
+      }
+    },
+    {
+      "name": "right-arm",
+      "api": "rdk:component:arm",
+      "model": "viam:agibot:g2-right-arm",
+      "attributes": {},
+      "frame": {
+        "parent": "body"
+      }
+    },
+    {
+      "name": "head",
+      "api": "rdk:component:arm",
+      "model": "viam:agibot:g2-head",
+      "attributes": {},
+      "frame": {
+        "parent": "body",
+        "translation": {
+          "x": -13.211,
+          "y": -51.26,
+          "z": 0
+        },
+        "orientation": {
+          "type": "ov_degrees",
+          "value": {
+            "x": 0,
+            "y": -1,
+            "z": 0,
+            "th": 90
+          }
+        }
+      }
+    },
+    {
+      "name": "left-gripper",
+      "api": "rdk:component:gripper",
+      "model": "viam:agibot:g2-left-gripper",
+      "attributes": {},
+      "frame": {
+        "parent": "left-arm",
+        "translation": {
+          "x": 0,
+          "y": 0,
+          "z": 136.18
+        }
+      }
+    },
+    {
+      "name": "right-gripper",
+      "api": "rdk:component:gripper",
+      "model": "viam:agibot:g2-right-gripper",
+      "attributes": {},
+      "frame": {
+        "parent": "right-arm",
+        "translation": {
+          "x": 0,
+          "y": 0,
+          "z": 136.18
+        }
+      }
+    },
+    {
+      "name": "head-camera",
+      "api": "rdk:component:camera",
+      "model": "viam:agibot:g2-camera",
+      "attributes": {
+        "camera": "head_color"
+      }
+    },
+    {
+      "name": "head-depth",
+      "api": "rdk:component:camera",
+      "model": "viam:agibot:g2-camera",
+      "attributes": {
+        "camera": "head_depth"
+      }
+    },
+    {
+      "name": "left-hand-camera",
+      "api": "rdk:component:camera",
+      "model": "viam:agibot:g2-camera",
+      "attributes": {
+        "camera": "hand_left"
+      }
+    },
+    {
+      "name": "right-hand-camera",
+      "api": "rdk:component:camera",
+      "model": "viam:agibot:g2-camera",
+      "attributes": {
+        "camera": "hand_right"
+      }
+    },
+    {
+      "name": "front-lidar",
+      "api": "rdk:component:camera",
+      "model": "viam:agibot:g2-lidar",
+      "attributes": {
+        "lidar": "front"
+      }
+    },
+    {
+      "name": "back-lidar",
+      "api": "rdk:component:camera",
+      "model": "viam:agibot:g2-lidar",
+      "attributes": {
+        "lidar": "back"
+      }
+    },
+    {
+      "name": "odometry",
+      "api": "rdk:component:movement_sensor",
+      "model": "viam:agibot:g2-movementsensor",
+      "attributes": {}
+    }
+  ]
+}
