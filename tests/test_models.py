@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import math
@@ -286,8 +287,39 @@ async def test_base_move_straight_and_spin(fake):
     await b.spin(90, 45)
     _, req = fake.pnc_requests[-1]
     assert req.target.orientation.z == pytest.approx(math.sin(math.radians(45)))
-    with pytest.raises(NotImplementedError):
-        await b.set_velocity(None, None)
+
+
+async def test_base_set_velocity_and_power(fake):
+    from viam.components.base import Vector3
+
+    b = make(base.G2Base)
+    b.velocity_period_s = 0.01
+    await b.set_velocity(Vector3(x=100, y=300, z=0), Vector3(x=0, y=0, z=30))
+    assert fake.chassis_control == [base.DEFAULT_CONTROL_MODE]
+    await asyncio.sleep(0.05)
+    assert len(fake.twists) > 2
+    assert fake.twists[-1] == pytest.approx((0.3, -0.1, math.radians(30)))
+    assert await b.is_moving()
+    await b.set_power(Vector3(x=0, y=-2, z=0), Vector3(x=0, y=0, z=0.5))
+    assert fake.twists[-1] == pytest.approx((-0.5, 0.0, math.radians(30)))
+    assert fake.chassis_control == [base.DEFAULT_CONTROL_MODE]
+    await b.stop()
+    assert fake.twists[-1] == (0.0, 0.0, 0.0)
+    n = len(fake.twists)
+    await asyncio.sleep(0.05)
+    assert len(fake.twists) == n
+    assert not await b.is_moving()
+
+
+async def test_base_stop_cancels_navigation(fake):
+    b = make(base.G2Base)
+    fake.task_polls_until_done = 1000
+    t = asyncio.create_task(b.move_straight(1000, 100))
+    await asyncio.sleep(0.3)
+    await b.stop()
+    with pytest.raises(RuntimeError):
+        await t
+    assert fake.task["state"] == 7
 
 
 async def test_base_falls_back_to_normal_navi(fake, monkeypatch):

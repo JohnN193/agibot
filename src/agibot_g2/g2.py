@@ -135,6 +135,11 @@ class G2(Generic, EasyResource):
             return await navigation.task_state()
         if cmd == "task_state":
             return await navigation.task_state()
-        if cmd in ("cancel_task", "pause_task", "resume_task"):
+        if cmd == "cancel_task":
+            task_id = command.get("task_id")
+            if task_id is None:
+                task_id = (await navigation.task_state())["task_id"]
+            return _result(await gdk.call("Pnc", "cancel_task", int(task_id)))  # type: ignore[arg-type]
+        if cmd in ("pause_task", "resume_task"):
             return _result(await gdk.call("Pnc", cmd))
         raise NotImplementedError(f"unknown command {cmd!r}; supported: {', '.join(self.COMMANDS)}")

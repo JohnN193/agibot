@@ -48,6 +48,12 @@ def _xyz(**kw):
     return SimpleNamespace(x=0.0, y=0.0, z=0.0, **kw)
 
 
+class Twist:
+    def __init__(self):
+        self.linear = _xyz()
+        self.angular = _xyz()
+
+
 class NaviReq:
     def __init__(self):
         self.target = SimpleNamespace(position=_xyz(), orientation=_xyz(w=1.0))
@@ -69,6 +75,8 @@ class World:
         self.cloud = None
         self.odom = None
         self.pnc_requests = []
+        self.twists = []
+        self.chassis_control = []
         self.task = {"task_id": 0, "state": 0, "message": ""}
         self.task_polls_until_done = 2
         self.stuck_joint = None
@@ -167,9 +175,16 @@ class Pnc:
     def normal_navi(self, req):
         return self._start("normal", req)
 
-    def cancel_task(self):
+    def cancel_task(self, task_id):
+        assert task_id == WORLD.task["task_id"]
         WORLD.task["state"] = 7
         return 0
+
+    def request_chassis_control(self, control_mode):
+        WORLD.chassis_control.append(control_mode)
+
+    def move_chassis(self, twist):
+        WORLD.twists.append((twist.linear.x, twist.linear.y, twist.angular.z))
 
 
 class Map:
