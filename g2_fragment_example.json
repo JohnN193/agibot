@@ -36,7 +36,7 @@
       }
     },
     {
-      "name": "left-arm",
+      "name": "arm-left",
       "api": "rdk:component:arm",
       "model": "viam:agibot:g2-left-arm",
       "attributes": {},
@@ -45,7 +45,7 @@
       }
     },
     {
-      "name": "right-arm",
+      "name": "arm-right",
       "api": "rdk:component:arm",
       "model": "viam:agibot:g2-right-arm",
       "attributes": {},
@@ -77,12 +77,12 @@
       }
     },
     {
-      "name": "left-gripper",
+      "name": "gripper-left",
       "api": "rdk:component:gripper",
       "model": "viam:agibot:g2-left-gripper",
       "attributes": {},
       "frame": {
-        "parent": "left-arm",
+        "parent": "arm-left",
         "translation": {
           "x": 0,
           "y": 0,
@@ -102,12 +102,12 @@
       }
     },
     {
-      "name": "right-gripper",
+      "name": "gripper-right",
       "api": "rdk:component:gripper",
       "model": "viam:agibot:g2-right-gripper",
       "attributes": {},
       "frame": {
-        "parent": "right-arm",
+        "parent": "arm-right",
         "translation": {
           "x": 0,
           "y": 0,
@@ -127,7 +127,7 @@
       }
     },
     {
-      "name": "head-camera",
+      "name": "camera-head",
       "api": "rdk:component:camera",
       "model": "viam:agibot:g2-camera",
       "attributes": {
@@ -135,7 +135,7 @@
       }
     },
     {
-      "name": "head-stereo",
+      "name": "camera-stereo",
       "api": "rdk:component:camera",
       "model": "viam:agibot:g2-camera",
       "attributes": {
@@ -143,7 +143,7 @@
       }
     },
     {
-      "name": "left-hand-camera",
+      "name": "camera-left-hand",
       "api": "rdk:component:camera",
       "model": "viam:agibot:g2-camera",
       "attributes": {
@@ -151,7 +151,7 @@
       }
     },
     {
-      "name": "right-hand-camera",
+      "name": "camera-right-hand",
       "api": "rdk:component:camera",
       "model": "viam:agibot:g2-camera",
       "attributes": {
@@ -159,7 +159,7 @@
       }
     },
     {
-      "name": "front-lidar",
+      "name": "lidar-front",
       "api": "rdk:component:camera",
       "model": "viam:agibot:g2-lidar",
       "attributes": {
@@ -167,7 +167,7 @@
       }
     },
     {
-      "name": "back-lidar",
+      "name": "lidar-back",
       "api": "rdk:component:camera",
       "model": "viam:agibot:g2-lidar",
       "attributes": {

@@ -53,10 +53,10 @@ grippers have frames, so they connect in the frame system:
 world
 └── base                 chassis, on the ground (base_link)
     └── body             waist and legs; its end is arm_base_link (the shoulders)
-        ├── left-arm     arm_base_link → left flange (arm_l_end_link)
-        │   └── left-gripper   gripper center, 143 mm past the flange
-        ├── right-arm    arm_base_link → right flange (arm_r_end_link)
-        │   └── right-gripper
+        ├── arm-left     arm_base_link → left flange (arm_l_end_link)
+        │   └── gripper-left   gripper center, 143 mm past the flange
+        ├── arm-right    arm_base_link → right flange (arm_r_end_link)
+        │   └── gripper-right
         └── head         neck (body_link5 → head_link3)
 ```
 
