@@ -123,12 +123,16 @@ class G2Base(Base, EasyResource):
             self._velocity_task = asyncio.create_task(self._velocity_loop())
 
     async def _cancel_nav(self) -> None:
+        # The GDK only cancels a task that is running or paused, and logs an error
+        # ("Task is not in RUNNING or PAUSED state") for anything else, so leave
+        # starting/canceling tasks alone and never let a failed cancel block a drive or stop.
         st = await navigation.task_state()
-        if st["state"] in navigation.ACTIVE_STATES:
-            if st["task_id"] is not None:
-                await gdk.call("Pnc", "cancel_task", int(st["task_id"]))
-            else:
-                await gdk.call("Pnc", "cancel_task")
+        if st["state"] not in navigation.CANCELLABLE_STATES or st["task_id"] is None:
+            return
+        try:
+            await gdk.call("Pnc", "cancel_task", int(st["task_id"]))
+        except Exception as e:  # noqa: BLE001
+            self.logger.debug("cancel_task(%s) failed: %s", st["task_id"], e)
 
     async def _relative(self, dx: float, dy: float, dyaw: float) -> None:
         await self._stop_velocity()

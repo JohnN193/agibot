@@ -21,6 +21,8 @@ TASK_STATES: Dict[int, str] = {
     9: "success",
 }
 ACTIVE_STATES = {1, 2, 3, 4, 5, 6}
+# States Pnc.cancel_task accepts: running and paused.
+CANCELLABLE_STATES = {2, 4}
 TASK_TYPES = {0: "idle", 1: "normal_navigation", 2: "remote_control"}
 
 
