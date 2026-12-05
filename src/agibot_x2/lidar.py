@@ -1,0 +1,76 @@
+"""Lidar model for the X2's chest lidar. Serves ``/aima/hal/sensor/lidar_chest_front/lidar_pointcloud`` as PCD."""
+
+import asyncio
+from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from typing_extensions import Self
+from viam.components.camera import Camera
+from viam.media.video import CameraMimeType, NamedImage
+from viam.proto.app.robot import ComponentConfig
+from viam.proto.common import ResourceName, ResponseMetadata
+from viam.resource.base import ResourceBase
+from viam.resource.easy_resource import EasyResource
+from viam.utils import ValueTypes, struct_to_dict
+
+from agibot_g2.lidar import to_pcd
+
+from . import ros
+
+TOPIC = "/aima/hal/sensor/lidar_chest_front/lidar_pointcloud"
+TYPE = "sensor_msgs/msg/PointCloud2"
+
+
+class X2Lidar(Camera, EasyResource):
+    MODEL: ClassVar[Any] = "viam:agibot:x2-lidar"
+
+    def __init__(self, name: str):
+        super().__init__(name)
+        self.timeout_s = 2.0
+
+    @classmethod
+    def new(cls, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]) -> Self:
+        c = cls(config.name)
+        c.reconfigure(config, dependencies)
+        return c
+
+    @classmethod
+    def validate_config(cls, config: ComponentConfig):
+        return [], []
+
+    def reconfigure(self, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]):
+        attrs = struct_to_dict(config.attributes)
+        self.timeout_s = float(attrs.get("timeout_ms", 2000)) / 1000.0
+
+    async def _latest(self) -> Any:
+        return await ros.latest(TOPIC, TYPE, self.timeout_s, max_age=1.0)
+
+    async def get_point_cloud(
+        self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
+    ) -> Tuple[bytes, str]:
+        cloud = await self._latest()
+        return await asyncio.to_thread(to_pcd, cloud), CameraMimeType.PCD
+
+    async def get_images(
+        self,
+        *,
+        filter_source_names: Optional[Sequence[str]] = None,
+        extra: Optional[Dict[str, Any]] = None,
+        timeout: Optional[float] = None,
+        **kwargs,
+    ) -> Tuple[List[NamedImage], ResponseMetadata]:
+        raise NotImplementedError("the lidar has no images; use get_point_cloud")
+
+    async def get_properties(self, *, timeout: Optional[float] = None, **kwargs) -> Camera.Properties:
+        return Camera.Properties(supports_pcd=True)
+
+    async def do_command(self, command: Mapping[str, ValueTypes], *, timeout: Optional[float] = None, **kwargs) -> Mapping[str, ValueTypes]:
+        if command.get("command") == "info":
+            cloud = await self._latest()
+            return {
+                "frame_id": str(cloud.header.frame_id),
+                "width": int(cloud.width),
+                "height": int(cloud.height),
+                "point_step": int(cloud.point_step),
+                "fields": [str(f.name) for f in cloud.fields],
+            }
+        raise NotImplementedError("supported commands: info")

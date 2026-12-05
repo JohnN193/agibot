@@ -1,0 +1,311 @@
+import asyncio
+import io
+import math
+import struct
+
+import fake_ros
+import pytest
+from fake_ros import Bag
+from PIL import Image
+from viam.components.arm import JointPositions
+from viam.components.base import Vector3
+from viam.media.video import CameraMimeType
+from viam.proto.app.robot import ComponentConfig
+from viam.utils import dict_to_struct
+
+from agibot_g2.kinematics import Chain
+from agibot_x2 import aimdk, arm, base, camera, gripper, lidar, movement_sensor, x2
+from agibot_x2.kinematics import chain_path
+
+FAST = {"speed_degs_per_sec": 3000, "move_timeout_sec": 5}
+
+
+def make(cls, **attrs):
+    c = ComponentConfig(name="x", attributes=dict_to_struct(attrs))
+    cls.validate_config(c)
+    return cls.new(c, {})
+
+
+# --- kinematics ---
+
+
+@pytest.mark.parametrize("variant", ["ultra", "ultra_n", "edu"])
+@pytest.mark.parametrize(
+    "part,group,count",
+    [("left_arm", "arm", 7), ("right_arm", "arm", 7), ("waist", "waist", 3), ("left_leg", "leg", 6), ("right_leg", "leg", 6)],
+)
+def test_chains(variant, part, group, count):
+    chain = Chain.load(chain_path(variant, part))
+    assert len(chain.joint_names) == count
+    assert all(aimdk.JOINT_GROUP[n] == group for n in chain.joint_names)
+
+
+def test_head_chains():
+    assert Chain.load(chain_path("ultra", "head")).joint_names == ["head_yaw_joint"]
+    assert Chain.load(chain_path("ultra_n", "head")).joint_names == ["head_yaw_joint", "head_pitch_joint"]
+    with pytest.raises(ValueError):
+        chain_path("edu", "head")
+    with pytest.raises(ValueError):
+        make(arm.X2Head, variant="edu")
+
+
+def test_arm_forward_kinematics_at_zero():
+    left = Chain.load(chain_path("ultra_n", "left_arm")).forward([0.0] * 7)
+    right = Chain.load(chain_path("ultra_n", "right_arm")).forward([0.0] * 7)
+    # Arms hang down at the sides: wrist ~0.17 m outboard, below the shoulder.
+    assert left[1][3] > 0.1 and right[1][3] < -0.1
+    assert left[2][3] < 0.1 and abs(left[2][3] - right[2][3]) < 0.01
+
+
+# --- joint states ---
+
+
+def test_parse_joint_states_by_name_and_by_index():
+    names = aimdk.GROUP_JOINTS["waist"]
+    by_name = fake_ros.joint_state_array(list(reversed(names)), [3.0, 2.0, 1.0])
+    assert aimdk.parse_joint_states("waist", by_name)["waist_yaw_joint"]["position"] == 1.0
+    unnamed = fake_ros.joint_state_array(["a", "b", "c"], [3.0, 2.0, 1.0])
+    assert aimdk.parse_joint_states("waist", unnamed)["waist_yaw_joint"]["position"] == 3.0
+    short = fake_ros.joint_state_array(["waist_yaw", "waist_pitch", "waist_roll"], [1.0, 2.0, 3.0])
+    assert aimdk.parse_joint_states("waist", short)["waist_roll_joint"]["position"] == 3.0
+
+
+async def test_get_joint_positions(x2ros):
+    x2ros.set_joints(left_elbow_joint=-1.0, waist_pitch_joint=0.1)
+    left = make(arm.X2LeftArm)
+    assert (await left.get_joint_positions()).values[3] == pytest.approx(-57.2958, abs=1e-3)
+    waist = make(arm.X2Waist)
+    assert (await waist.get_joint_positions()).values[1] == pytest.approx(math.degrees(0.1))
+    pose = await left.get_end_position()
+    assert pose.y > 100
+
+
+# --- arms and head ---
+
+
+async def test_arm_needs_mode(x2ros):
+    left = make(arm.X2LeftArm, **FAST)
+    with pytest.raises(RuntimeError, match="UPPERBODY_REMOTE_SPLIT"):
+        await left.move_to_joint_positions(JointPositions(values=[0, 10, 0, -30, 0, 0, 0]))
+    assert not x2ros.published_on(aimdk.UPPER_BODY_TOPIC)
+
+
+async def test_arm_move(x2ros):
+    x2ros.set_mode(aimdk.ARM_MODE)
+    x2ros.set_joints(right_elbow_joint=-0.5)
+    left = make(arm.X2LeftArm, **FAST)
+    await left.move_to_joint_positions(JointPositions(values=[0, 10, 0, -30, 0, 0, 0]))
+    msgs = x2ros.published_on(aimdk.UPPER_BODY_TOPIC)
+    assert msgs
+    last = msgs[-1]
+    assert last.arm_pos[1] == pytest.approx(math.radians(10))
+    assert last.arm_pos[3] == pytest.approx(math.radians(-30))
+    assert last.arm_pos[7 + 3] == pytest.approx(-0.5)  # right arm held where it was
+    assert last.hand_sub_mode == 0 and last.source == aimdk.input_source_name()
+    assert aimdk.input_source_name() in x2ros.registered_sources
+    # The setpoint ramps instead of jumping.
+    assert abs(msgs[0].arm_pos[3]) < math.radians(30)
+    pos = (await left.get_joint_positions()).values
+    assert pos[3] == pytest.approx(-30, abs=0.5)
+
+
+async def test_arm_limits_and_auto_mode(x2ros):
+    left = make(arm.X2LeftArm, auto_mode=True, **FAST)
+    with pytest.raises(ValueError, match="outside"):
+        await left.move_to_joint_positions(JointPositions(values=[0, 0, 0, 30, 0, 0, 0]))  # elbow is <= 0
+    await left.move_to_joint_positions(JointPositions(values=[5, 0, 0, 0, 0, 0, 0]))
+    assert x2ros.mode == aimdk.ARM_MODE
+
+
+async def test_arm_stall(x2ros, monkeypatch):
+    monkeypatch.setattr(arm, "STALL_TIMEOUT_S", 0.2)
+    x2ros.set_mode(aimdk.ARM_MODE)
+    x2ros.track = False
+    left = make(arm.X2LeftArm, **FAST)
+    with pytest.raises(RuntimeError, match="stopped"):
+        await left.move_to_joint_positions(JointPositions(values=[5, 0, 0, 0, 0, 0, 0]))
+    assert not await left.is_moving()
+
+
+async def test_head_move(x2ros):
+    x2ros.set_mode(aimdk.HEAD_MODE)
+    head = make(arm.X2Head, **FAST)
+    await head.move_to_joint_positions(JointPositions(values=[10, -5]))
+    assert x2ros.published_on(aimdk.UPPER_BODY_TOPIC)[-1].head_pos == pytest.approx([math.radians(10), math.radians(-5)])
+    one = make(arm.X2Head, variant="ultra", **FAST)
+    assert len((await one.get_joint_positions()).values) == 1
+
+
+async def test_waist_and_legs_are_read_only(x2ros):
+    x2ros.set_mode(aimdk.ARM_MODE)
+    for cls in (arm.X2Waist, arm.X2LeftLeg, arm.X2RightLeg):
+        a = make(cls)
+        with pytest.raises(PermissionError):
+            await a.move_to_joint_positions(JointPositions(values=[0] * len(a.joint_names)))
+    with pytest.raises(ValueError):
+        make(arm.X2Waist, read_only=False)
+
+
+async def test_release_and_set_mode(x2ros):
+    x2ros.set_mode(aimdk.ARM_MODE)
+    left = make(arm.X2LeftArm, **FAST)
+    await left.move_to_joint_positions(JointPositions(values=[5, 0, 0, 0, 0, 0, 0]))
+    assert aimdk.upper_body().streaming
+    robot = make(x2.X2)
+    await robot.do_command({"command": "set_mode", "mode": "STAND_DEFAULT"})
+    assert not aimdk.upper_body().streaming
+    assert x2ros.mode == "STAND_DEFAULT"
+
+
+# --- grippers ---
+
+
+async def test_gripper(x2ros):
+    x2ros.set_mode(aimdk.ARM_MODE)
+    x2ros.holding = True
+    g = make(gripper.X2RightGripper)
+    assert await g.grab()
+    last = x2ros.published_on(aimdk.UPPER_BODY_TOPIC)[-1]
+    assert last.hand_sub_mode == aimdk.HAND_CLAW and last.hand_pos == [1.0, 0.0]
+    assert (await g.is_holding_something()).is_holding_something
+    await g.open()
+    assert x2ros.published_on(aimdk.UPPER_BODY_TOPIC)[-1].hand_pos == [1.0, 1.0]
+    assert (await g.do_command({"command": "state"}))["state"] == "reached"
+
+
+# --- base ---
+
+
+async def test_base_velocity(x2ros):
+    b = make(base.X2Base)
+    await b.set_velocity(Vector3(x=-200, y=300, z=0), Vector3(x=0, y=0, z=30))
+    assert await b.is_moving()
+    for _ in range(50):
+        if x2ros.published_on(base.TOPIC):
+            break
+        await asyncio.sleep(0.01)
+    msg = x2ros.published_on(base.TOPIC)[-1]
+    assert (msg.forward_velocity, msg.lateral_velocity) == pytest.approx((0.3, 0.2))
+    assert msg.angular_velocity == pytest.approx(math.radians(30))
+    await b.stop()
+    assert not await b.is_moving()
+    await asyncio.sleep(0.4)
+    assert not base.velocity_stream().streamer.running
+    assert x2ros.published_on(base.TOPIC)[-1].forward_velocity == 0.0
+
+
+async def test_base_needs_walk_mode_and_moves_straight(x2ros):
+    x2ros.set_mode("PASSIVE_DEFAULT")
+    b = make(base.X2Base)
+    with pytest.raises(RuntimeError, match="STAND_DEFAULT"):
+        await b.set_power(Vector3(x=0, y=0.5, z=0), Vector3(x=0, y=0, z=0))
+    x2ros.set_mode("LOCOMOTION_DEFAULT")
+    await b.move_straight(100, 500)  # 0.2 s at 0.5 m/s
+    await asyncio.sleep(0.1)
+    fwd = [m.forward_velocity for m in x2ros.published_on(base.TOPIC)]
+    assert 0.5 in fwd and fwd[-1] == 0.0
+    assert not await b.is_moving()
+
+
+async def test_input_source_falls_back_to_enable(x2ros):
+    x2ros.registered_sources.add(aimdk.input_source_name())
+    await aimdk.ensure_input_source()
+    actions = [r.action.value for s, r in x2ros.calls if s == aimdk.SRV_SET_INPUT[0]]
+    assert actions == [1001, 2001]
+
+
+# --- cameras, lidar, IMU ---
+
+
+def _jpeg():
+    out = io.BytesIO()
+    Image.new("RGB", (4, 2), (255, 0, 0)).save(out, format="JPEG")
+    return out.getvalue()
+
+
+async def test_camera_compressed_and_raw(x2ros):
+    src = camera.CAMERAS["stereo_left"]
+    x2ros.messages[src.compressed] = Bag(format="jpeg", data=_jpeg(), header=Bag(stamp=Bag(sec=5, nanosec=0)))
+    c = make(camera.X2Camera, camera="stereo_left")
+    images, meta = await c.get_images()
+    assert images[0].mime_type == CameraMimeType.JPEG and meta.captured_at.seconds == 5
+
+    raw = bytes([10, 20, 30] * 8)
+    x2ros.messages[src.image] = Bag(encoding="bgr8", width=4, height=2, step=12, data=raw, header=Bag(stamp=Bag(sec=0, nanosec=0)))
+    c = make(camera.X2Camera, camera="stereo_left", compressed=False)
+    images, _ = await c.get_images()
+    px = Image.open(io.BytesIO(images[0].data)).convert("RGB").getpixel((0, 0))
+    assert abs(px[0] - 30) < 8 and abs(px[2] - 10) < 8
+
+    x2ros.messages[src.info] = Bag(width=4, height=2, k=[100.0, 0, 2.0, 0, 101.0, 1.0, 0, 0, 1], d=[0.1, 0.0], distortion_model="plumb_bob")
+    props = await c.get_properties()
+    assert props.intrinsic_parameters.focal_y_px == 101.0 and props.distortion_parameters.model == "plumb_bob"
+
+
+async def test_depth_camera(x2ros):
+    src = camera.CAMERAS["rgbd_depth"]
+    data = struct.pack("<4H", 1, 2, 3, 1000)
+    stamp = Bag(stamp=Bag(sec=0, nanosec=0))
+    x2ros.messages[src.image] = Bag(encoding="16UC1", width=2, height=2, step=4, data=data, is_bigendian=0, header=stamp)
+    c = make(camera.X2Camera, camera="rgbd_depth")
+    images, _ = await c.get_images()
+    assert images[0].mime_type == CameraMimeType.VIAM_RAW_DEPTH
+    body = images[0].data
+    assert body[:8] == b"DEPTHMAP" and struct.unpack(">QQ", body[8:24]) == (2, 2)
+    assert struct.unpack(">4H", body[24:]) == (1, 2, 3, 1000)
+
+
+async def test_lidar(x2ros):
+    fields = [Bag(name=n, offset=4 * i, datatype=7, count=1) for i, n in enumerate(["x", "y", "z", "intensity"])]
+    data = struct.pack("<4f", 1.0, 2.0, 3.0, 9.0) + struct.pack("<4f", float("nan"), 0, 0, 0)
+    x2ros.messages[lidar.TOPIC] = Bag(
+        fields=fields, point_step=16, width=2, height=1, row_step=32, data=data, is_bigendian=False, header=Bag(frame_id="lidar")
+    )
+    pcd, mime = await make(lidar.X2Lidar).get_point_cloud()
+    assert mime == CameraMimeType.PCD and b"POINTS 1" in pcd
+
+
+async def test_movement_sensor(x2ros):
+    x2ros.messages[movement_sensor.IMUS["torso"]] = Bag(
+        orientation=Bag(x=0.0, y=0.0, z=math.sin(math.pi / 4), w=math.cos(math.pi / 4)),
+        angular_velocity=Bag(x=0.0, y=0.0, z=1.0),
+        linear_acceleration=Bag(x=0.0, y=0.0, z=9.8),
+    )
+    s = make(movement_sensor.X2MovementSensor)
+    o = await s.get_orientation()
+    assert o.o_z == pytest.approx(1.0) and o.theta == pytest.approx(90.0)
+    assert (await s.get_angular_velocity()).z == pytest.approx(math.degrees(1.0))
+    with pytest.raises(NotImplementedError):
+        await s.get_position()
+    x2ros.messages[movement_sensor.GNSS_TOPIC] = Bag(status=Bag(status=0), latitude=40.0, longitude=-73.0, altitude=10.0)
+    s = make(movement_sensor.X2MovementSensor, gnss=True)
+    pos, alt = await s.get_position()
+    assert pos.latitude == 40.0 and alt == 10.0
+
+
+# --- whole robot ---
+
+
+async def test_x2_status_and_commands(x2ros):
+    robot = make(x2.X2)
+    st = await robot.do_command({"command": "status"})
+    assert st["mode"] == "STAND_DEFAULT" and st["fsm_state"] == "stable" and st["body_pose"] == "stand"
+    assert st["joint_domains"]["arm"] == "ok"
+    with pytest.raises(ValueError):
+        await robot.do_command({"command": "set_mode", "mode": "FLY"})
+    states = await robot.do_command({"command": "joint_states", "groups": ["head"]})
+    assert set(states) == set(aimdk.GROUP_JOINTS["head"])
+
+    x2ros.services[aimdk.SRV_SET_ACTION[0]] = lambda req: Bag(response=Bag(header=Bag(code=6), status=Bag(value=0)))
+    with pytest.raises(RuntimeError, match="SecureLevelForbid"):
+        await robot.do_command({"command": "set_mode", "mode": "JOINT_DEFAULT"})
+
+    seen = {}
+
+    def preset(req):
+        seen["motion"], seen["area"] = req.motion.value, req.area.value
+        return Bag(response=Bag(header=Bag(code=0), state=Bag(value=1), task_id=7))
+
+    x2ros.services[aimdk.SRV_PRESET[0]] = preset
+    out = await robot.do_command({"command": "preset_motion", "motion": "wave", "arm": "left"})
+    assert seen == {"motion": 1002, "area": 1} and out["code"] == 0

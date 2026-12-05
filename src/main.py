@@ -10,6 +10,13 @@ from agibot_g2.g2 import G2  # noqa: F401
 from agibot_g2.gripper import G2LeftGripper, G2RightGripper  # noqa: F401
 from agibot_g2.lidar import G2Lidar  # noqa: F401
 from agibot_g2.movement_sensor import G2MovementSensor  # noqa: F401
+from agibot_x2.arm import X2Head, X2LeftArm, X2LeftLeg, X2RightArm, X2RightLeg, X2Waist  # noqa: F401
+from agibot_x2.base import X2Base  # noqa: F401
+from agibot_x2.camera import X2Camera  # noqa: F401
+from agibot_x2.gripper import X2LeftGripper, X2RightGripper  # noqa: F401
+from agibot_x2.lidar import X2Lidar  # noqa: F401
+from agibot_x2.movement_sensor import X2MovementSensor  # noqa: F401
+from agibot_x2.x2 import X2  # noqa: F401
 
 if __name__ == "__main__":
     asyncio.run(Module.run_from_registry())

@@ -3,7 +3,7 @@
   "module_id": "viam:agibot",
   "visibility": "public",
   "url": "https://github.com/viam-modules/agibot",
-  "description": "Viam module for the AgiBot G2 (Genie 02) wheeled humanoid, built on the AgiBot GDK",
+  "description": "Viam module for AgiBot humanoids: the G2 (Genie 02) through the AgiBot GDK and the X2 through the AimDK (ROS 2)",
   "markdown_link": "README.md",
   "models": [
     {
@@ -71,6 +71,84 @@
       "model": "viam:agibot:g2-base",
       "markdown_link": "viam_agibot_g2-base.md",
       "short_description": "Chassis moves and spins through GDK navigation"
+    },
+    {
+      "api": "rdk:component:generic",
+      "model": "viam:agibot:x2",
+      "markdown_link": "viam_agibot_x2.md",
+      "short_description": "X2 status, motion modes, preset motions and joint states"
+    },
+    {
+      "api": "rdk:component:arm",
+      "model": "viam:agibot:x2-left-arm",
+      "markdown_link": "viam_agibot_x2-arm.md",
+      "short_description": "X2 left 7-DoF arm through upper body control"
+    },
+    {
+      "api": "rdk:component:arm",
+      "model": "viam:agibot:x2-right-arm",
+      "markdown_link": "viam_agibot_x2-arm.md",
+      "short_description": "X2 right 7-DoF arm through upper body control"
+    },
+    {
+      "api": "rdk:component:arm",
+      "model": "viam:agibot:x2-head",
+      "markdown_link": "viam_agibot_x2-arm.md",
+      "short_description": "X2 head (yaw, and pitch on the X2 Ultra -N)"
+    },
+    {
+      "api": "rdk:component:arm",
+      "model": "viam:agibot:x2-waist",
+      "markdown_link": "viam_agibot_x2-arm.md",
+      "short_description": "X2 3-DoF waist state; frame parent for the arms and head"
+    },
+    {
+      "api": "rdk:component:arm",
+      "model": "viam:agibot:x2-left-leg",
+      "markdown_link": "viam_agibot_x2-arm.md",
+      "short_description": "X2 left 6-DoF leg state"
+    },
+    {
+      "api": "rdk:component:arm",
+      "model": "viam:agibot:x2-right-leg",
+      "markdown_link": "viam_agibot_x2-arm.md",
+      "short_description": "X2 right 6-DoF leg state"
+    },
+    {
+      "api": "rdk:component:gripper",
+      "model": "viam:agibot:x2-left-gripper",
+      "markdown_link": "viam_agibot_x2-gripper.md",
+      "short_description": "X2 left OmniPicker claw"
+    },
+    {
+      "api": "rdk:component:gripper",
+      "model": "viam:agibot:x2-right-gripper",
+      "markdown_link": "viam_agibot_x2-gripper.md",
+      "short_description": "X2 right OmniPicker claw"
+    },
+    {
+      "api": "rdk:component:camera",
+      "model": "viam:agibot:x2-camera",
+      "markdown_link": "viam_agibot_x2-camera.md",
+      "short_description": "X2 RGB-D color or depth, stereo or rear head camera"
+    },
+    {
+      "api": "rdk:component:camera",
+      "model": "viam:agibot:x2-lidar",
+      "markdown_link": "viam_agibot_x2-lidar.md",
+      "short_description": "Point clouds from the X2 chest lidar"
+    },
+    {
+      "api": "rdk:component:movement_sensor",
+      "model": "viam:agibot:x2-movementsensor",
+      "markdown_link": "viam_agibot_x2-movementsensor.md",
+      "short_description": "X2 IMU orientation, angular velocity and acceleration, plus GNSS"
+    },
+    {
+      "api": "rdk:component:base",
+      "model": "viam:agibot:x2-base",
+      "markdown_link": "viam_agibot_x2-base.md",
+      "short_description": "Walks the X2 through locomotion velocity commands"
     }
   ],
   "entrypoint": "run.sh",

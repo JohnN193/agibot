@@ -16,6 +16,13 @@ from viam.utils import dict_to_struct
 
 from agibot_g2 import arm, base, camera, g2, gripper, kinematics, lidar, movement_sensor
 from agibot_g2.kinematics import Chain, matrix_to_quat, quat_to_ov
+from agibot_x2 import arm as x2_arm
+from agibot_x2 import base as x2_base
+from agibot_x2 import camera as x2_camera
+from agibot_x2 import gripper as x2_gripper
+from agibot_x2 import lidar as x2_lidar
+from agibot_x2 import movement_sensor as x2_movement_sensor
+from agibot_x2 import x2
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 ALL = [
@@ -30,6 +37,19 @@ ALL = [
     movement_sensor.G2MovementSensor,
     base.G2Base,
     g2.G2,
+    x2_arm.X2LeftArm,
+    x2_arm.X2RightArm,
+    x2_arm.X2Head,
+    x2_arm.X2Waist,
+    x2_arm.X2LeftLeg,
+    x2_arm.X2RightLeg,
+    x2_gripper.X2LeftGripper,
+    x2_gripper.X2RightGripper,
+    x2_camera.X2Camera,
+    x2_lidar.X2Lidar,
+    x2_movement_sensor.X2MovementSensor,
+    x2_base.X2Base,
+    x2.X2,
 ]
 
 

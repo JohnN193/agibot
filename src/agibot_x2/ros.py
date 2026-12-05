@@ -1,0 +1,222 @@
+"""Shared ROS 2 access for the X2 models.
+
+The X2's AimDK is a set of ROS 2 topics and services (``aimdk_msgs``). The
+module makes one ``rclpy`` node per process, spins it in a background thread,
+and keeps the latest message of every topic a component subscribes to.
+
+``rclpy`` and ``aimdk_msgs`` are imported on first use, so the G2 models still
+load on robots without ROS. Tests swap in a fake with :func:`reset_for_tests`.
+"""
+
+import asyncio
+import importlib
+import os
+import threading
+import time
+from typing import Any, Callable, Dict, Optional, Tuple
+
+from viam.logging import getLogger
+
+LOGGER = getLogger(__name__)
+
+NODE_NAME = "viam_agibot_x2"
+
+
+class RosUnavailableError(RuntimeError):
+    pass
+
+
+class RclpyBackend:
+    """The real backend: one rclpy node spun by a multi-threaded executor."""
+
+    def __init__(self):
+        try:
+            import rclpy
+            from rclpy.executors import MultiThreadedExecutor
+            from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+        except ImportError as e:
+            raise RosUnavailableError(
+                f"cannot import rclpy: {e}. The X2 models need ROS 2 Humble and the AimDK workspace "
+                "sourced; run viam-server in the aimdk-dev container or on a PC set up for the AimDK (see the README)."
+            ) from e
+        self._rclpy = rclpy
+        if not rclpy.ok():
+            rclpy.init(args=[])
+        self.node = rclpy.create_node(os.environ.get("AIMDK_NODE_NAME", NODE_NAME))
+        # Sensor-data QoS (best effort, volatile) is compatible with every AimDK publisher,
+        # whether it publishes reliable or best effort, volatile or transient local.
+        self._sub_qos = QoSProfile(
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+            durability=DurabilityPolicy.VOLATILE,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1,
+        )
+        self._lock = threading.Lock()
+        self._latest: Dict[str, Tuple[Any, float]] = {}
+        self._subs: Dict[str, Any] = {}
+        self._pubs: Dict[str, Any] = {}
+        self._clients: Dict[str, Any] = {}
+        self._executor = MultiThreadedExecutor(num_threads=4)
+        self._executor.add_node(self.node)
+        self._thread = threading.Thread(target=self._spin, name="aimdk-ros", daemon=True)
+        self._thread.start()
+
+    def _spin(self) -> None:
+        try:
+            self._executor.spin()
+        except Exception as e:  # noqa: BLE001 - log and let the module keep serving
+            LOGGER.error("ROS executor stopped: %s", e)
+
+    @staticmethod
+    def resolve(type_name: str) -> Any:
+        """``"aimdk_msgs/msg/McCommonState"`` -> the message class."""
+        pkg, kind, name = type_name.split("/")
+        return getattr(importlib.import_module(f"{pkg}.{kind}"), name)
+
+    def new(self, type_name: str) -> Any:
+        if type_name.endswith(".Request"):
+            return self.resolve(type_name[: -len(".Request")]).Request()
+        return self.resolve(type_name)()
+
+    def subscribe(self, topic: str, type_name: str) -> None:
+        with self._lock:
+            if topic in self._subs:
+                return
+
+            def store(msg: Any, topic: str = topic) -> None:
+                self._latest[topic] = (msg, time.monotonic())
+
+            LOGGER.info("subscribing to %s", topic)
+            self._subs[topic] = self.node.create_subscription(self.resolve(type_name), topic, store, self._sub_qos)
+
+    def latest(self, topic: str) -> Optional[Tuple[Any, float]]:
+        return self._latest.get(topic)
+
+    def publish(self, topic: str, type_name: str, msg: Any) -> None:
+        with self._lock:
+            pub = self._pubs.get(topic)
+            if pub is None:
+                pub = self.node.create_publisher(self.resolve(type_name), topic, 10)
+                self._pubs[topic] = pub
+        pub.publish(msg)
+
+    def stamp(self, header: Any) -> None:
+        header.stamp = self.node.get_clock().now().to_msg()
+
+    def call(self, service: str, type_name: str, request: Any, attempts: int, attempt_timeout: float) -> Any:
+        with self._lock:
+            client = self._clients.get(service)
+            if client is None:
+                client = self.node.create_client(self.resolve(type_name), service)
+                self._clients[service] = client
+        if not client.wait_for_service(timeout_sec=max(2.0, attempt_timeout)):
+            raise TimeoutError(f"service {service} is not available")
+        # Cross-host ROS services drop requests, so retry like the AimDK examples do.
+        for _ in range(attempts):
+            _stamp_request(self, request)
+            done = threading.Event()
+            future = client.call_async(request)
+            future.add_done_callback(lambda _f, ev=done: ev.set())
+            if done.wait(attempt_timeout):
+                return future.result()
+            future.cancel()
+        raise TimeoutError(f"no answer from {service} after {attempts} tries")
+
+
+def _stamp_request(backend: Any, request: Any) -> None:
+    for path in (("request", "header"), ("header",)):
+        obj = request
+        try:
+            for p in path:
+                obj = getattr(obj, p)
+            backend.stamp(obj)
+            return
+        except AttributeError:
+            continue
+
+
+_lock = threading.Lock()
+_backend: Any = None
+
+
+def backend() -> Any:
+    global _backend
+    with _lock:
+        if _backend is None:
+            _backend = RclpyBackend()
+        return _backend
+
+
+def reset_for_tests(fake: Any = None) -> None:
+    global _backend
+    with _lock:
+        _backend = fake
+
+
+def new(type_name: str) -> Any:
+    return backend().new(type_name)
+
+
+def publish(topic: str, type_name: str, msg: Any) -> None:
+    backend().publish(topic, type_name, msg)
+
+
+def peek(topic: str, type_name: str, max_age: Optional[float] = None) -> Optional[Any]:
+    """The latest message on ``topic`` without waiting, or None. Subscribes on first use."""
+    b = backend()
+    b.subscribe(topic, type_name)
+    got = b.latest(topic)
+    if got is None:
+        return None
+    msg, at = got
+    if max_age is not None and time.monotonic() - at > max_age:
+        return None
+    return msg
+
+
+def wait_latest(topic: str, type_name: str, timeout: float = 2.0, max_age: Optional[float] = None) -> Any:
+    """The latest message on ``topic``, waiting up to ``timeout`` seconds for one (blocking)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        msg = peek(topic, type_name, max_age)
+        if msg is not None:
+            return msg
+        if time.monotonic() >= deadline:
+            age = "" if max_age is None else f" newer than {max_age:.1f}s"
+            raise TimeoutError(f"no message{age} on {topic} within {timeout:.1f}s; is the robot publishing it?")
+        time.sleep(0.02)
+
+
+async def latest(topic: str, type_name: str, timeout: float = 2.0, max_age: Optional[float] = None) -> Any:
+    msg = peek(topic, type_name, max_age)
+    if msg is not None:
+        return msg
+    return await asyncio.to_thread(wait_latest, topic, type_name, timeout, max_age)
+
+
+def call_sync(service: str, type_name: str, build: Callable[[Any], None], attempts: int = 8, attempt_timeout: float = 0.5) -> Any:
+    b = backend()
+    req = b.new(type_name + ".Request")
+    build(req)
+    return b.call(service, type_name, req, attempts, attempt_timeout)
+
+
+async def call(service: str, type_name: str, build: Callable[[Any], None], attempts: int = 8, attempt_timeout: float = 0.5) -> Any:
+    return await asyncio.to_thread(call_sync, service, type_name, build, attempts, attempt_timeout)
+
+
+def to_plain(obj: Any, depth: int = 0) -> Any:
+    """Convert a ROS message into JSON-friendly values."""
+    if depth > 8:
+        return str(obj)
+    if obj is None or isinstance(obj, (bool, int, float, str)):
+        return obj
+    if isinstance(obj, (bytes, bytearray)):
+        return f"<{len(obj)} bytes>"
+    if isinstance(obj, dict):
+        return {str(k): to_plain(v, depth + 1) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)) or type(obj).__name__ in ("array", "ndarray"):
+        return [to_plain(v, depth + 1) for v in list(obj)]
+    fields = getattr(obj, "get_fields_and_field_types", None)
+    names = list(fields().keys()) if callable(fields) else [k for k in vars(obj) if not k.startswith("_")]
+    return {n: to_plain(getattr(obj, n, None), depth + 1) for n in names}

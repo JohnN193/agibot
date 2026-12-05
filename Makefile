@@ -1,4 +1,4 @@
-.PHONY: module test lint kinematics clean
+.PHONY: module test lint kinematics x2-kinematics clean
 
 module:
 	./build.sh
@@ -18,6 +18,28 @@ kinematics:
 	python3 tools/extract_chain.py $(SRC_URDF) arm_base_link arm_r_end_link g2_right_arm $(KIN)/g2_right_arm.urdf
 	python3 tools/extract_chain.py $(SRC_URDF) base_link arm_base_link g2_body $(KIN)/g2_body.urdf
 	python3 tools/extract_chain.py $(SRC_URDF) head_base_link head_link3 g2_head $(KIN)/g2_head.urdf
+	$(MAKE) x2-kinematics
+
+# X2 Ultra (nameplate "X2 Ultra") is description v1.3.0; X2 Ultra -N and X2 EDU are v1.4.0.
+# The original X2 Ultra has no head pitch motor, so its head chain fixes that joint.
+X2_URDF := third_party/agibot_x2_urdf
+X2_KIN := src/agibot_x2/urdf
+EXTRACT := python3 tools/extract_chain.py
+
+# $(call x2_chains,variant,source urdf)
+define x2_chains
+	$(EXTRACT) $(2) torso_link left_wrist_roll_link x2_$(1)_left_arm $(X2_KIN)/x2_$(1)_left_arm.urdf
+	$(EXTRACT) $(2) torso_link right_wrist_roll_link x2_$(1)_right_arm $(X2_KIN)/x2_$(1)_right_arm.urdf
+	$(EXTRACT) $(2) pelvis torso_link x2_$(1)_waist $(X2_KIN)/x2_$(1)_waist.urdf
+	$(EXTRACT) $(2) pelvis left_ankle_roll_link x2_$(1)_left_leg $(X2_KIN)/x2_$(1)_left_leg.urdf
+	$(EXTRACT) $(2) pelvis right_ankle_roll_link x2_$(1)_right_leg $(X2_KIN)/x2_$(1)_right_leg.urdf
+endef
+
+x2-kinematics:
+	$(call x2_chains,ultra,$(X2_URDF)/v1.3.0/x2_ultra.urdf)
+	$(call x2_chains,ultra_n,$(X2_URDF)/v1.4.0/X2-Ultra.urdf)
+	$(EXTRACT) $(X2_URDF)/v1.3.0/x2_ultra.urdf torso_link head_pitch_link x2_ultra_head $(X2_KIN)/x2_ultra_head.urdf head_pitch_joint
+	$(EXTRACT) $(X2_URDF)/v1.4.0/X2-Ultra.urdf torso_link head_pitch_link x2_ultra_n_head $(X2_KIN)/x2_ultra_n_head.urdf
 
 clean:
 	rm -rf dist venv

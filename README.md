@@ -1,10 +1,16 @@
 # Module agibot
 
-Viam module for the [AgiBot G2](https://www.agibot.com/) (Genie 02) wheeled humanoid, built on the
-AgiBot GDK ([docs](https://roboincdev.github.io/d1-max-sdk-documentation/gdk/index.html)).
+Viam module for AgiBot humanoids:
 
-The GDK only has Python and C++ bindings (plus ROS 2), so this module is written in Python and calls
-`agibot_gdk` directly.
+- the [AgiBot G2](https://www.agibot.com/) (Genie 02) wheeled humanoid, built on the AgiBot GDK
+  ([docs](https://roboincdev.github.io/d1-max-sdk-documentation/gdk/index.html)); see [AgiBot G2](#agibot-g2)
+- the [AgiBot X2](https://x2-aimdk.agibot.com/en/latest/about_agibot_X2/part_name.html) walking humanoid,
+  built on the X2 AimDK's ROS 2 interfaces; see [AgiBot X2](#agibot-x2)
+
+The module is written in Python because the GDK only has Python and C++ bindings (plus ROS 2), and the
+AimDK is ROS 2.
+
+# AgiBot G2
 
 ## Models
 
@@ -65,14 +71,88 @@ Genie Sim notes that G2 hardware revisions differ in joint coordinates (its grip
 has the head 136 mm higher), so check the chains against your robot. Each arm model accepts a
 `model_path` to use your own URDF.
 
-## Development
+# AgiBot X2
+
+## Models
+
+- [`viam:agibot:x2`](viam_agibot_x2.md) - Generic component: status, motion modes, preset motions, joint states
+- [`viam:agibot:x2-left-arm`](viam_agibot_x2-arm.md) - Left 7-DoF arm
+- [`viam:agibot:x2-right-arm`](viam_agibot_x2-arm.md) - Right 7-DoF arm
+- [`viam:agibot:x2-head`](viam_agibot_x2-arm.md) - Head: yaw (X2 Ultra) or yaw and pitch (X2 Ultra -N)
+- [`viam:agibot:x2-waist`](viam_agibot_x2-arm.md) - 3-DoF waist, state only; frame parent for the arms and head
+- [`viam:agibot:x2-left-leg`](viam_agibot_x2-arm.md), [`viam:agibot:x2-right-leg`](viam_agibot_x2-arm.md) - 6-DoF legs, state only
+- [`viam:agibot:x2-left-gripper`](viam_agibot_x2-gripper.md), [`viam:agibot:x2-right-gripper`](viam_agibot_x2-gripper.md) - OmniPicker claws
+- [`viam:agibot:x2-camera`](viam_agibot_x2-camera.md) - RGB-D color or depth, stereo left or right, or rear head camera
+- [`viam:agibot:x2-lidar`](viam_agibot_x2-lidar.md) - Chest lidar point clouds
+- [`viam:agibot:x2-movementsensor`](viam_agibot_x2-movementsensor.md) - IMU, plus GNSS position
+- [`viam:agibot:x2-base`](viam_agibot_x2-base.md) - Walking through locomotion velocity commands
+
+The X2 EDU has no cameras, lidar, GNSS or head and doesn't support end effectors, so only the `x2`,
+arm (not head), base and IMU models apply to it.
+
+## Where it runs
+
+The X2's AimDK is ROS 2 Humble (Ubuntu 22.04). AgiBot doesn't allow user programs on the motion control
+unit (PC1). Run viam-server either:
+
+- in the `aimdk-dev` container on the X2 Ultra's development unit (the only option there from AimDK
+  v1.2.0), or
+- on a PC or compute pack wired to the robot (static IP `10.0.1.2/24`), with ROS 2 Humble and the AimDK
+  workspace built (`cd ~/aimdk && colcon build`), using the same `ROS_DOMAIN_ID` and DDS settings as the
+  robot.
+
+`run.sh` sources `/opt/ros/$ROS_DISTRO/setup.bash` (default `humble`; or `$AIMDK_ROS_SETUP`) and the AimDK
+workspace's `install/local_setup.bash` (`$AIMDK_SETUP`, or under `$AIMDK_WS`, default `~/aimdk`) when they
+exist, so `rclpy` and `aimdk_msgs` are importable. The AimDK version has to match the robot's firmware.
+
+The module makes one ROS node (`viam_agibot_x2`) and subscribes to each topic only when a component first
+needs it. AgiBot warns against starting many ROS nodes at once while the robot is standing or walking,
+and against pulling raw camera streams across computers.
+
+## Motion modes and safety
+
+The X2 takes arm commands only in `UPPERBODY_REMOTE_SPLIT`, head commands only in `HEAD_ONLY`, and
+walking commands only in `STAND_DEFAULT`/`LOCOMOTION_DEFAULT`. Components fail with a clear message in
+the wrong mode unless they have `auto_mode: true`; switch modes yourself with the `x2` component's
+`set_mode` command. The arms, head and claws share one 50 Hz upper body command stream, and walking is a
+separate 50 Hz velocity stream that stops on `stop` (the robot also stops on its own 200 ms after the last
+command). The remote controller outranks this module.
+
+## Example fragment
+
+[`x2_fragment_example.json`](x2_fragment_example.json) configures every X2 Ultra -N model:
+
+```
+world
+└── base                 the robot on the floor
+    ├── waist            pelvis → torso (640 mm up: an approximate standing pelvis height)
+    │   ├── left-arm     torso → left wrist
+    │   │   └── left-gripper   claw center, about 130 mm past the wrist (approximate)
+    │   ├── right-arm
+    │   │   └── right-gripper
+    │   └── head         torso → head_pitch_link, where the head cameras mount
+    ├── left-leg         pelvis → left ankle
+    └── right-leg
+```
+
+## Kinematics
+
+The X2 kinematics come from AgiBot's official descriptions
+([AgibotTech/agibot_x2_urdf](https://github.com/AgibotTech/agibot_x2_urdf), Mulan PSL v2), split into one
+chain per model by `tools/extract_chain.py` (`make x2-kinematics`). See
+[`third_party/agibot_x2_urdf`](third_party/agibot_x2_urdf). Set each arm model's `variant` to match the
+nameplate on the back of the robot's neck: `ultra` for "X2 Ultra", `ultra_n` for "X2 Ultra -N" (the
+default) and `edu` for "X2 EDU".
+
+# Development
 
 ```
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 PATH=.venv/bin:$PATH make test lint
 ```
 
-The tests run every model against `tests/fake_gdk.py`, an in-memory stand-in shaped like the
-documented `agibot_gdk` Python API.
+The tests run every G2 model against `tests/fake_gdk.py`, an in-memory stand-in shaped like the
+documented `agibot_gdk` Python API, and every X2 model against `tests/fake_ros.py`, a fake ROS backend
+with a tiny simulated X2.
 
 `make module` builds `dist/archive.tar.gz` for the registry.

@@ -28,6 +28,20 @@ for candidate in \
     fi
 done
 
+# The X2 models need ROS 2 and the built AimDK workspace (aimdk_msgs) on PYTHONPATH.
+# Each is sourced only if it exists, so G2 machines without ROS are unaffected.
+ROS_SETUP="${AIMDK_ROS_SETUP:-/opt/ros/${ROS_DISTRO:-humble}/setup.bash}"
+AIMDK_SETUP="${AIMDK_SETUP:-${AIMDK_WS:-${HOME:-/root}/aimdk}/install/local_setup.bash}"
+for candidate in "$ROS_SETUP" "$AIMDK_SETUP"; do
+    if [ -f "$candidate" ]; then
+        echo "loading ROS environment from $candidate" >&2
+        set +eu
+        # shellcheck disable=SC1090
+        source "$candidate"
+        set -eu
+    fi
+done
+
 VENV="${VIAM_MODULE_DATA:-$MODULE_DIR}/venv"
 PYTHON="${AGIBOT_PYTHON:-python3}"
 STAMP="$VENV/.requirements"

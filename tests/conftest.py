@@ -20,3 +20,19 @@ def fake():
 
     gripper._last_command.clear()
     yield fake_gdk.WORLD
+
+
+@pytest.fixture(autouse=True)
+def x2ros():
+    import fake_ros
+
+    from agibot_x2 import aimdk, base, ros
+
+    world = fake_ros.FakeRos()
+    ros.reset_for_tests(world)
+    aimdk.reset_for_tests()
+    yield world
+    aimdk.reset_for_tests()
+    base.velocity_stream().set(0.0, 0.0, 0.0)
+    base.velocity_stream().streamer.stop()
+    ros.reset_for_tests(None)
