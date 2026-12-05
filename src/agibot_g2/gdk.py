@@ -84,6 +84,59 @@ async def run(fn: Callable[[], Any]) -> Any:
     return await asyncio.to_thread(fn)
 
 
+def describe_api(match: str = "") -> Dict[str, Any]:
+    """List the installed ``agibot_gdk``'s classes and their methods, with pybind signatures.
+
+    ``match`` keeps only names (class or method) that contain it, case-insensitively.
+    """
+    mod = sdk()
+    match = match.lower()
+    out: Dict[str, Any] = {"module_file": str(getattr(mod, "__file__", "")), "version": str(getattr(mod, "__version__", ""))}
+    for cname in sorted(n for n in dir(mod) if not n.startswith("_")):
+        obj = getattr(mod, cname)
+        if not isinstance(obj, type):
+            if not match or match in cname.lower():
+                out[cname] = repr(obj)[:200]
+            continue
+        members = {}
+        for m in sorted(n for n in dir(obj) if not n.startswith("_")):
+            if match and match not in cname.lower() and match not in m.lower():
+                continue
+            doc = (getattr(getattr(obj, m, None), "__doc__", "") or "").strip().splitlines()
+            members[m] = doc[0][:300] if doc else ""
+        if members or not match or match in cname.lower():
+            out[cname] = members
+    return out
+
+
+def describe_doc(name: str) -> Dict[str, Any]:
+    """Full docstring of ``agibot_gdk.<name>`` (``Class`` or ``Class.method``), plus GDK files whose name mentions it."""
+    obj: Any = sdk()
+    for part in [p for p in name.split(".") if p]:
+        obj = getattr(obj, part)
+    out: Dict[str, Any] = {"doc": getattr(obj, "__doc__", "") or ""}
+    if isinstance(obj, type):
+        out["members"] = {m: repr(getattr(obj, m, None))[:200] for m in dir(obj) if not m.startswith("_")}
+    root = os.path.dirname(os.path.dirname(os.path.dirname(str(getattr(sdk(), "__file__", "")))))
+    key = name.split(".")[-1].lower()
+    hits: List[str] = []
+    for dirpath, _dirs, files in os.walk(root):
+        for f in files:
+            if f.endswith((".py", ".pyi", ".md", ".h", ".hpp", ".txt", ".json")):
+                fp = os.path.join(dirpath, f)
+                try:
+                    with open(fp, errors="ignore") as fh:
+                        if key and key in fh.read().lower():
+                            hits.append(fp)
+                except OSError:
+                    pass
+        if len(hits) > 50:
+            break
+    out["root"] = root
+    out["files_mentioning"] = hits
+    return out
+
+
 def reset_for_tests(module: Optional[Any] = None) -> None:
     global _module
     with _lock:

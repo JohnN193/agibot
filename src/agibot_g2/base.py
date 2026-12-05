@@ -197,6 +197,11 @@ class G2Base(Base, EasyResource):
         cmd = command.get("command")
         if cmd == "task_state":
             return await navigation.task_state()
+        if cmd == "gdk_doc":
+            name = str(command.get("name", ""))
+            return await gdk.run(lambda: gdk.describe_doc(name))
+        if cmd == "gdk_api":
+            return await gdk.run(lambda: gdk.describe_api(str(command.get("match", ""))))
         if cmd == "move":
             dx = float(command.get("x_m", 0.0))  # type: ignore[arg-type]
             dy = float(command.get("y_m", 0.0))  # type: ignore[arg-type]
