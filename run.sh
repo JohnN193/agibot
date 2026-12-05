@@ -54,4 +54,15 @@ if [ ! -x "$VENV/bin/python" ] || ! cmp -s requirements.txt "$STAMP"; then
 fi
 
 export PYTHONPATH="$MODULE_DIR/src${PYTHONPATH:+:$PYTHONPATH}"
+# The GDK's LD_LIBRARY_PATH carries an older libexpat than the system Python was
+# built against, so parsing the URDFs (pyexpat) dies with "undefined symbol:
+# XML_SetHashSalt16Bytes". Load the system libexpat first.
+for expat in /lib/aarch64-linux-gnu/libexpat.so.1 /usr/lib/aarch64-linux-gnu/libexpat.so.1 \
+    /lib/x86_64-linux-gnu/libexpat.so.1 /usr/lib/x86_64-linux-gnu/libexpat.so.1; do
+    if [ -f "$expat" ]; then
+        export LD_PRELOAD="$expat${LD_PRELOAD:+:$LD_PRELOAD}"
+        break
+    fi
+done
+
 exec "$VENV/bin/python" -m main "$@"
