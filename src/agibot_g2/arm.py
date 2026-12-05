@@ -28,6 +28,8 @@ LOGGER = getLogger(__name__)
 
 DEFAULT_SPEED_DEGS = 20.0
 DEFAULT_TOLERANCE_DEGS = 1.0
+# How far past a URDF limit a target may be before it is refused (then clamped to the limit).
+LIMIT_SLACK_RAD = math.radians(1.0)
 COMMAND_PERIOD_S = 0.2
 STALL_TIMEOUT_S = 3.0
 
@@ -121,13 +123,23 @@ class G2JointGroup(Arm, EasyResource, register=False):
 
     # --- motion ---
 
-    def _check_limits(self, targets_rad: Sequence[float]) -> None:
+    def _check_limits(self, targets_rad: Sequence[float]) -> List[float]:
+        """Targets clamped to the URDF limits; a target more than LIMIT_SLACK_RAD past a limit is an error.
+
+        The robot can rest a hair past a limit (joint 6 reads 1.012312 against 1.0123), and the
+        motion service plans from where the joints are, so targets at the limit must not fail.
+        """
+        out = []
         for name, joint, value in zip(self.joint_names, self.chain.movable, targets_rad):
-            if joint.lower is not None and joint.upper is not None and not (joint.lower - 1e-6 <= value <= joint.upper + 1e-6):
-                raise ValueError(
-                    f"{name} target {math.degrees(value):.1f}° is outside "
-                    f"[{math.degrees(joint.lower):.1f}°, {math.degrees(joint.upper):.1f}°]"
-                )
+            if joint.lower is not None and joint.upper is not None:
+                if not (joint.lower - LIMIT_SLACK_RAD <= value <= joint.upper + LIMIT_SLACK_RAD):
+                    raise ValueError(
+                        f"{name} target {math.degrees(value):.2f}° is outside "
+                        f"[{math.degrees(joint.lower):.2f}°, {math.degrees(joint.upper):.2f}°]"
+                    )
+                value = min(max(value, joint.lower), joint.upper)
+            out.append(float(value))
+        return out
 
     def _request(self, targets_rad: Sequence[float], speeds_rad: Sequence[float]) -> Any:
         req = gdk.sdk().JointControlReq()
@@ -160,7 +172,7 @@ class G2JointGroup(Arm, EasyResource, register=False):
             raise PermissionError(f"{self.name} is read_only")
         if len(targets_rad) != len(self.joint_names):
             raise ValueError(f"expected {len(self.joint_names)} joint positions, got {len(targets_rad)}")
-        self._check_limits(targets_rad)
+        targets_rad = self._check_limits(targets_rad)
         self._move_id += 1
         my_id = self._move_id
         tol = math.radians(self.tolerance_degs)

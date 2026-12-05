@@ -213,6 +213,13 @@ async def test_arm_rejects_out_of_limits(fake):
     assert fake.joint_requests == []
 
 
+async def test_arm_clamps_targets_just_past_a_limit(fake):
+    # The robot rests at joint 6 = 1.012312 rad against a 1.0123 limit; moving to where it is must work.
+    a = make(arm.G2RightArm)
+    await a.move_to_joint_positions(JointPositions(values=[0, 0, 0, 0, 0, math.degrees(1.0123120317609338), 0]))
+    assert fake.joint_requests[-1].joint_positions[5] == pytest.approx(1.0123)
+
+
 async def test_arm_reports_stall(fake, monkeypatch):
     monkeypatch.setattr(arm, "STALL_TIMEOUT_S", 0.5)
     fake.stuck_joint = fake_gdk.HEAD[0]
