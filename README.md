@@ -25,6 +25,7 @@ AimDK is ROS 2.
 - [`viam:agibot:g2-lidar`](viam_agibot_g2-lidar.md) - Point clouds from the front, back or chest lidar
 - [`viam:agibot:g2-movementsensor`](viam_agibot_g2-movementsensor.md) - Chassis odometry and IMU
 - [`viam:agibot:g2-power`](viam_agibot_g2-power.md) - Battery level, voltage, current and charging status
+- [`viam:agibot:g2-battery`](viam_agibot_g2-power.md) - The same battery readings as a sensor, so they show in the app
 - [`viam:agibot:g2-base`](viam_agibot_g2-base.md) - Chassis velocity control, plus moves and spins through GDK navigation
 
 ## Where it runs

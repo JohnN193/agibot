@@ -1,9 +1,15 @@
-"""Power sensor model for the G2: battery and charging state from ``Robot.get_chassis_power_state``."""
+"""Power models for the G2, from ``Robot.get_chassis_power_state``.
+
+``g2-power`` is a power_sensor (voltage, current, power). ``g2-battery`` is a plain sensor with
+the same readings, so battery percent and charging status show on the app's sensor card,
+which a power_sensor card does not show.
+"""
 
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
 from typing_extensions import Self
 from viam.components.power_sensor import PowerSensor
+from viam.components.sensor import Sensor
 from viam.proto.app.robot import ComponentConfig
 from viam.proto.common import ResourceName
 from viam.resource.base import ResourceBase
@@ -20,8 +26,8 @@ def _num(v: Any) -> Optional[float]:
         return None
 
 
-class G2PowerSensor(PowerSensor, EasyResource):
-    MODEL: ClassVar[Any] = "viam:agibot:g2-power"
+class _PowerReadings:
+    """Shared construction, GDK reads, get_readings and do_command for both power models."""
 
     @classmethod
     def new(cls, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]) -> Self:
@@ -47,23 +53,6 @@ class G2PowerSensor(PowerSensor, EasyResource):
         if isinstance(b, (list, tuple)):
             return list(b)
         return [b]
-
-    async def get_voltage(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs) -> Tuple[float, bool]:
-        volts = [_num(gdk.get(b, "battery_output_voltage")) for b in self._batteries(await self._state())]
-        volts = [v for v in volts if v is not None]
-        return (max(volts) if volts else 0.0, False)
-
-    async def get_current(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs) -> Tuple[float, bool]:
-        amps = [_num(gdk.get(b, "battery_output_current")) for b in self._batteries(await self._state())]
-        return (sum(a for a in amps if a is not None), False)
-
-    async def get_power(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs) -> float:
-        total = 0.0
-        for b in self._batteries(await self._state()):
-            v, a = _num(gdk.get(b, "battery_output_voltage")), _num(gdk.get(b, "battery_output_current"))
-            if v is not None and a is not None:
-                total += v * a
-        return total
 
     async def get_readings(
         self, *, extra: Optional[Mapping[str, Any]] = None, timeout: Optional[float] = None, **kwargs
@@ -122,3 +111,28 @@ class G2PowerSensor(PowerSensor, EasyResource):
                 out["chest_error"] = str(e)
             return out
         raise NotImplementedError(f"unknown command {cmd!r}; supported: raw")
+
+
+class G2PowerSensor(_PowerReadings, PowerSensor, EasyResource):
+    MODEL: ClassVar[Any] = "viam:agibot:g2-power"
+
+    async def get_voltage(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs) -> Tuple[float, bool]:
+        volts = [_num(gdk.get(b, "battery_output_voltage")) for b in self._batteries(await self._state())]
+        volts = [v for v in volts if v is not None]
+        return (max(volts) if volts else 0.0, False)
+
+    async def get_current(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs) -> Tuple[float, bool]:
+        amps = [_num(gdk.get(b, "battery_output_current")) for b in self._batteries(await self._state())]
+        return (sum(a for a in amps if a is not None), False)
+
+    async def get_power(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs) -> float:
+        total = 0.0
+        for b in self._batteries(await self._state()):
+            v, a = _num(gdk.get(b, "battery_output_voltage")), _num(gdk.get(b, "battery_output_current"))
+            if v is not None and a is not None:
+                total += v * a
+        return total
+
+
+class G2Battery(_PowerReadings, Sensor, EasyResource):
+    MODEL: ClassVar[Any] = "viam:agibot:g2-battery"

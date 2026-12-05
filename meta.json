@@ -73,6 +73,12 @@
       "short_description": "Battery voltage, current, charge level and charging status"
     },
     {
+      "api": "rdk:component:sensor",
+      "model": "viam:agibot:g2-battery",
+      "markdown_link": "viam_agibot_g2-power.md",
+      "short_description": "Battery percent, charging status and charger input as sensor readings"
+    },
+    {
       "api": "rdk:component:base",
       "model": "viam:agibot:g2-base",
       "markdown_link": "viam_agibot_g2-base.md",
