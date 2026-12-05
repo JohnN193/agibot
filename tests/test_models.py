@@ -358,7 +358,7 @@ async def test_lidar_images(fake):
     assert [i.name for i in images] == ["front-top", "front-panorama"]
     top = Image.open(io.BytesIO(images[0].data))
     pano = Image.open(io.BytesIO(images[1].data))
-    assert top.size == (200, 200) and pano.size == (400, 100)
+    assert top.size == (200, 200) and pano.size == (200, 50)
     arr = np.asarray(top).astype(int)
     # the point 3 m ahead lands 30 px above the center (10 m range over 100 px)
     assert arr[100 - 30, 100].sum() > 100

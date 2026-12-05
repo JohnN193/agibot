@@ -12,7 +12,7 @@ A Viam `camera` that serves the X2 Ultra's chest lidar (`/aima/hal/sensor/lidar_
 | Name         | Type  | Inclusion | Description |
 |--------------|-------|-----------|-------------|
 | `timeout_ms` | float | Optional  | How long to wait for a point cloud (default `2000`). |
-| `image_size_px` | int | Optional | Size of the top-down image in pixels (default `640`); the panorama is twice as wide and half as tall. |
+| `image_size_px` | int | Optional | Size of the top-down image in pixels (default `640`); the panorama is as wide and a quarter as tall. |
 | `image_range_m` | float | Optional | Meters from the lidar to the edge of the top-down image (default `10`). |
 
 ## DoCommand

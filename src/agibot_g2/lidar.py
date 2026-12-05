@@ -147,8 +147,10 @@ def project_panorama(points: np.ndarray, width_px: int = 1024, height_px: int = 
     cols = ((np.pi - az) / (2 * np.pi) * width_px).astype(np.int64) % width_px
     rows = ((hi - el) / max(hi - lo, 1e-6) * (height_px - 1)).astype(np.int64)
     order = np.argsort(-rng)  # draw far to near so the nearest return in a pixel wins
-    colors = _turbo(1.0 - _normalize(rng))
-    img[rows[order], cols[order]] = colors[order]
+    rows, cols, colors = rows[order], cols[order], _turbo(1.0 - _normalize(rng))[order]
+    for dr in (0, 1):  # 2x2 dots: a scan only hits a fraction of the pixels
+        for dc in (0, 1):
+            img[np.minimum(rows + dr, height_px - 1), (cols + dc) % width_px] = colors
     return img
 
 
@@ -162,7 +164,7 @@ def project(points: np.ndarray, projection: str, size_px: int = 640, range_m: fl
     if projection == "top":
         return to_jpeg(project_top(points, size_px, range_m))
     if projection == "panorama":
-        return to_jpeg(project_panorama(points, max(size_px, 2) * 2, max(size_px // 2, 1)))
+        return to_jpeg(project_panorama(points, size_px, max(size_px // 4, 1)))
     raise ValueError(f"projection must be one of {PROJECTIONS}, got {projection!r}")
 
 

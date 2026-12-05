@@ -19,7 +19,7 @@ On a real G2 the front and back lidars each return about 20,000 points per scan,
 |--------------|--------|-----------|-------------|
 | `lidar`      | string | Optional  | `front` (default), `back` or `chest`. The GDK on our test G2 has no chest lidar (`kLidarChest` is missing), so only `front` and `back` work there. |
 | `timeout_ms` | float  | Optional  | How long to wait for a scan (default `1000`). |
-| `image_size_px` | int | Optional | Size of the top-down image in pixels (default `640`); the panorama is twice as wide and half as tall. |
+| `image_size_px` | int | Optional | Size of the top-down image in pixels (default `640`); the panorama is as wide and a quarter as tall. |
 | `image_range_m` | float | Optional | Meters from the lidar to the edge of the top-down image (default `10`). |
 
 ## DoCommand
