@@ -212,10 +212,31 @@ class G2Camera(Camera, EasyResource):
             shape = await gdk.call("Camera", "get_image_shape", self._type())
             fps = await gdk.call("Camera", "get_image_fps", self._type())
             return {"camera": self.camera, "width": shape[0] if shape else None, "height": shape[1] if shape else None, "fps": fps}
+        if cmd == "probe":
+            # Try every CameraType the GDK knows; report which deliver frames.
+            timeout_ms = float(command.get("timeout_ms", 500))  # type: ignore[arg-type]
+            types = gdk.sdk().CameraType
+            out: Dict[str, Any] = {}
+            for name in sorted(m for m in dir(types) if m.startswith("k") and m != "kCameraUnknown"):
+                try:
+                    img = await gdk.call("Camera", "get_latest_image", getattr(types, name), timeout_ms)
+                except Exception as e:  # noqa: BLE001 - report and keep probing
+                    out[name] = {"error": str(e)}
+                    continue
+                if img is None:
+                    out[name] = None
+                    continue
+                info = {f: str(gdk.get(img, f)) for f in ("encoding", "color_format", "bit_depth", "width", "height")}
+                try:
+                    info["intrinsic"] = gdk.to_plain(await gdk.call("Camera", "get_camera_intrinsic", getattr(types, name)))
+                except Exception as e:  # noqa: BLE001
+                    info["intrinsic_error"] = str(e)
+                out[name] = info
+            return out
         if cmd == "frame_info":
             img = await self._latest()
             fields = ("encoding", "color_format", "bit_depth", "width", "height", "timestamp_ns")
             out = {f: str(gdk.get(img, f)) for f in fields}
             out["data_bytes"] = len(bytes(gdk.get(img, "data", b"")))
             return out
-        raise NotImplementedError(f"unknown command {cmd!r}; supported: latency, info, frame_info")
+        raise NotImplementedError(f"unknown command {cmd!r}; supported: latency, info, frame_info, probe")
