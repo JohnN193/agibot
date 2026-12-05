@@ -185,6 +185,9 @@ class Camera:
     def get_image_fps(self, camera_type):
         return 30.0
 
+    def get_camera_intrinsic(self, camera_type):
+        return SimpleNamespace(intrinsic=[100.0, 100.0, 1.0, 0.5], distortion=[0.0] * 8)
+
 
 class Lidar:
     def get_latest_pointcloud(self, lidar_type, timeout):

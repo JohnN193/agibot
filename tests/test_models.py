@@ -325,6 +325,29 @@ async def test_camera_gdk_enum_encodings(fake):
     assert not meta.HasField("captured_at")
 
 
+async def test_camera_head_rgbd(fake):
+    # One physical head camera: color and depth in one get_images, and a colored point cloud.
+    fake.images[fake_gdk.CameraType.kHeadColor] = fake_gdk.image(3, 2, bytes([10, 20, 30]) * 6)
+    mm = [1000, 0, 2000, 1000, 1000, 1000]
+    fake.images[fake_gdk.CameraType.kHeadDepth] = fake_gdk.image(3, 2, struct.pack("<6H", *mm), color_format="GRAY16", bit_depth=16)
+    c = make(camera.G2Camera, camera="head", pcd_stride=1)
+    images, _ = await c.get_images()
+    assert [i.name for i in images] == ["head_color", "head_depth"]
+    assert [i.mime_type for i in images] == [CameraMimeType.JPEG, CameraMimeType.VIAM_RAW_DEPTH]
+    only_depth, _ = await c.get_images(filter_source_names=["head_depth"])
+    assert [i.name for i in only_depth] == ["head_depth"]
+
+    data, mime = await c.get_point_cloud()
+    assert mime == CameraMimeType.PCD
+    header, body = data.split(b"DATA binary\n")
+    assert b"FIELDS x y z rgb" in header and b"POINTS 5" in header  # the zero-depth pixel is dropped
+    x, y, z, rgb = struct.unpack("<fffI", body[:16])
+    assert (x, y, z) == pytest.approx(((0 - 1.0) * 1.0 / 100, (0 - 0.5) * 1.0 / 100, 1.0))
+    assert rgb == (10 << 16) | (20 << 8) | 30
+    props = await c.get_properties()
+    assert props.supports_pcd and props.intrinsic_parameters.focal_x_px == 100.0
+
+
 async def test_camera_rejects_unknown():
     with pytest.raises(ValueError):
         camera.G2Camera.validate_config(cfg(camera="nope"))

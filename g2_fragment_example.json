@@ -131,15 +131,15 @@
       "api": "rdk:component:camera",
       "model": "viam:agibot:g2-camera",
       "attributes": {
-        "camera": "head_color"
+        "camera": "head"
       }
     },
     {
-      "name": "head-depth",
+      "name": "head-stereo",
       "api": "rdk:component:camera",
       "model": "viam:agibot:g2-camera",
       "attributes": {
-        "camera": "head_depth"
+        "camera": "head_stereo"
       }
     },
     {
