@@ -18,8 +18,10 @@ for candidate in \
         echo "loading AgiBot GDK environment from $candidate" >&2
         pushd "$(dirname "$candidate")" > /dev/null
         set +eu
+        # env.sh reads $1 as the GDK app directory; without an argument it would
+        # see this script's own arguments (the module socket path).
         # shellcheck disable=SC1090
-        source "$candidate"
+        source "$candidate" "$(pwd)"
         set -eu
         popd > /dev/null
         break
