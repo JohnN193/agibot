@@ -53,6 +53,11 @@ def sdk() -> Any:
                 f"cannot import {name}: {e}. Run the module on the G2 (or a PC with the GDK installed) "
                 "and make sure the GDK env.sh is found; see the README."
             ) from e
+        # Every GDK example calls gdk_init() before creating interfaces; without it
+        # Pnc and the others log "GDK is not initialized" and return defaults.
+        init = getattr(_module, "gdk_init", None)
+        if init is not None:
+            LOGGER.info("agibot_gdk.gdk_init() -> %s", init())
     return _module
 
 
