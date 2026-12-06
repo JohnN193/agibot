@@ -40,9 +40,30 @@ class RclpyBackend:
                 "sourced; run viam-server in the aimdk-dev container or on a PC set up for the AimDK (see the README)."
             ) from e
         self._rclpy = rclpy
+        node_name = os.environ.get("AIMDK_NODE_NAME", NODE_NAME)
+        # From X2 firmware v1.2 PC1 runs a Fast DDS discovery server and its nodes only
+        # discover through it (ROS_DISCOVERY_SERVER), while PC2's sensor apps (cameras,
+        # lidar) may still use multicast discovery. A participant can't do both, so with
+        # ROS_DISCOVERY_SERVER set the module also makes a second node in its own context
+        # without it, subscribes on both, and publishes and calls services on the first.
+        # Fast DDS reads ROS_DISCOVERY_SERVER when each participant is created.
+        self._local_node = None
+        server = os.environ.get("ROS_DISCOVERY_SERVER", "")
+        if server and os.environ.get("AIMDK_LOCAL_DISCOVERY", "1") != "0":
+            from rclpy.context import Context
+
+            os.environ.pop("ROS_DISCOVERY_SERVER", None)
+            try:
+                ctx = Context()
+                rclpy.init(args=[], context=ctx)
+                self._local_node = rclpy.create_node(node_name + "_local", context=ctx)
+            except Exception as e:  # noqa: BLE001 - the discovery-server node still works
+                LOGGER.warning("could not make the local-discovery ROS node: %s", e)
+            finally:
+                os.environ["ROS_DISCOVERY_SERVER"] = server
         if not rclpy.ok():
             rclpy.init(args=[])
-        self.node = rclpy.create_node(os.environ.get("AIMDK_NODE_NAME", NODE_NAME))
+        self.node = rclpy.create_node(node_name)
         # Sensor-data QoS (best effort, volatile) is compatible with every AimDK publisher,
         # whether it publishes reliable or best effort, volatile or transient local.
         self._sub_qos = QoSProfile(
@@ -58,12 +79,22 @@ class RclpyBackend:
         self._clients: Dict[str, Any] = {}
         self._executor = MultiThreadedExecutor(num_threads=4)
         self._executor.add_node(self.node)
-        self._thread = threading.Thread(target=self._spin, name="aimdk-ros", daemon=True)
+        self._thread = threading.Thread(target=self._spin, args=(self._executor,), name="aimdk-ros", daemon=True)
         self._thread.start()
+        if self._local_node is not None:
+            local_exec = MultiThreadedExecutor(num_threads=2, context=self._local_node.context)
+            local_exec.add_node(self._local_node)
+            self._local_executor = local_exec
+            threading.Thread(target=self._spin, args=(local_exec,), name="aimdk-ros-local", daemon=True).start()
+            LOGGER.info("ROS discovery: %s for PC1, plus local multicast discovery", server)
 
-    def _spin(self) -> None:
+    def _nodes(self) -> list:
+        return [self.node] + ([self._local_node] if self._local_node is not None else [])
+
+    @staticmethod
+    def _spin(executor: Any) -> None:
         try:
-            self._executor.spin()
+            executor.spin()
         except Exception as e:  # noqa: BLE001 - log and let the module keep serving
             LOGGER.error("ROS executor stopped: %s", e)
 
@@ -87,7 +118,8 @@ class RclpyBackend:
                 self._latest[topic] = (msg, time.monotonic())
 
             LOGGER.info("subscribing to %s", topic)
-            self._subs[topic] = self.node.create_subscription(self.resolve(type_name), topic, store, self._sub_qos)
+            cls = self.resolve(type_name)
+            self._subs[topic] = [n.create_subscription(cls, topic, store, self._sub_qos) for n in self._nodes()]
 
     def latest(self, topic: str) -> Optional[Tuple[Any, float]]:
         return self._latest.get(topic)
@@ -102,9 +134,15 @@ class RclpyBackend:
 
     def graph(self) -> Dict[str, Any]:
         """Topics, services and nodes this node can see; needs no aimdk_msgs."""
-        topics = {name: types for name, types in self.node.get_topic_names_and_types()}
-        services = {name: types for name, types in self.node.get_service_names_and_types()}
-        nodes = [f"{ns.rstrip('/')}/{n}" for n, ns in self.node.get_node_names_and_namespaces()]
+        topics: Dict[str, Any] = {}
+        services: Dict[str, Any] = {}
+        nodes = set()
+        for node in self._nodes():
+            for name, types in node.get_topic_names_and_types():
+                topics[name] = sorted(set(topics.get(name, [])) | set(types))
+            for name, types in node.get_service_names_and_types():
+                services[name] = sorted(set(services.get(name, [])) | set(types))
+            nodes.update(f"{ns.rstrip('/')}/{n}" for n, ns in node.get_node_names_and_namespaces())
         return {"topics": topics, "services": services, "nodes": sorted(nodes)}
 
     def stamp(self, header: Any) -> None:
@@ -173,6 +211,7 @@ def environment() -> Dict[str, Any]:
         "CYCLONEDDS_URI",
         "FASTRTPS_DEFAULT_PROFILES_FILE",
         "ROS_LOCALHOST_ONLY",
+        "ROS_DISCOVERY_SERVER",
         "AMENT_PREFIX_PATH",
         "AIMDK_SETUP_FOUND",
         "AIMDK_SETUP_CANDIDATES",
