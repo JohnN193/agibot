@@ -1,4 +1,8 @@
-"""Movement sensor model for the G2: chassis odometry from ``Slam.get_odom_info`` plus an IMU."""
+"""Movement sensor model for the G2: an IMU, plus chassis odometry from ``Slam.get_odom_info`` if enabled.
+
+The odometry comes from AgiBot's SLAM, which logs "Slam odom is null" on every call when
+it isn't running, so it is off unless ``odometry`` is true.
+"""
 
 import math
 from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple
@@ -45,6 +49,7 @@ class G2MovementSensor(MovementSensor, EasyResource):
         super().__init__(name)
         self.imu = "chassis"
         self.timeout_ms = 1000.0
+        self.odometry = False
 
     @classmethod
     def new(cls, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]) -> Self:
@@ -58,14 +63,19 @@ class G2MovementSensor(MovementSensor, EasyResource):
         imu = attrs.get("imu", "chassis")
         if imu not in IMUS:
             raise ValueError(f"imu must be one of {sorted(IMUS)}, got {imu!r}")
+        if not isinstance(attrs.get("odometry", False), bool):
+            raise ValueError("odometry must be true or false")
         return [], []
 
     def reconfigure(self, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]):
         attrs = struct_to_dict(config.attributes)
         self.imu = str(attrs.get("imu", "chassis"))
         self.timeout_ms = float(attrs.get("timeout_ms", 1000.0))
+        self.odometry = bool(attrs.get("odometry", False))
 
     async def _odom(self) -> Any:
+        if not self.odometry:
+            raise NotImplementedError("odometry uses AgiBot's SLAM and is off; set \"odometry\": true to use it")
         odom = await gdk.call("Slam", "get_odom_info")
         if odom is None:
             raise RuntimeError("no odometry from the robot")
@@ -109,9 +119,9 @@ class G2MovementSensor(MovementSensor, EasyResource):
         self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
     ) -> MovementSensor.Properties:
         return MovementSensor.Properties(
-            linear_velocity_supported=True,
+            linear_velocity_supported=self.odometry,
             angular_velocity_supported=True,
-            orientation_supported=True,
+            orientation_supported=self.odometry,
             position_supported=False,
             compass_heading_supported=False,
             linear_acceleration_supported=True,
@@ -126,23 +136,26 @@ class G2MovementSensor(MovementSensor, EasyResource):
         self, *, extra: Optional[Mapping[str, Any]] = None, timeout: Optional[float] = None, **kwargs
     ) -> Mapping[str, SensorReading]:
         readings: Dict[str, Any] = {}
-        odom = await self._odom()
-        pose = _unwrap(gdk.get(odom, "pose"), "pose")
-        x, y, z = _xyz(gdk.get(pose, "position"))
-        readings["position_meters"] = {"x": x, "y": y, "z": z}
-        ox, oy, oz, theta = quat_to_ov(_quat(gdk.get(pose, "orientation")))
-        readings["orientation"] = Orientation(o_x=ox, o_y=oy, o_z=oz, theta=theta)
-        twist = _unwrap(gdk.get(odom, "twist"), "twist")
-        lx, ly, lz = _xyz(gdk.get(twist, "linear"))
-        readings["linear_velocity"] = Vector3(x=lx, y=ly, z=lz)
-        for key in ("is_stationary", "is_slipping", "loc_confidence", "loc_state", "localization_confidence", "localization_state"):
-            value = gdk.get(odom, key)
-            if isinstance(value, (bool, int, float, str)):
-                readings[key] = value
+        if self.odometry:
+            odom = await self._odom()
+            pose = _unwrap(gdk.get(odom, "pose"), "pose")
+            x, y, z = _xyz(gdk.get(pose, "position"))
+            readings["position_meters"] = {"x": x, "y": y, "z": z}
+            ox, oy, oz, theta = quat_to_ov(_quat(gdk.get(pose, "orientation")))
+            readings["orientation"] = Orientation(o_x=ox, o_y=oy, o_z=oz, theta=theta)
+            twist = _unwrap(gdk.get(odom, "twist"), "twist")
+            lx, ly, lz = _xyz(gdk.get(twist, "linear"))
+            readings["linear_velocity"] = Vector3(x=lx, y=ly, z=lz)
+            for key in ("is_stationary", "is_slipping", "loc_confidence", "loc_state", "localization_confidence", "localization_state"):
+                value = gdk.get(odom, key)
+                if isinstance(value, (bool, int, float, str)):
+                    readings[key] = value
         try:
             readings["angular_velocity"] = await self.get_angular_velocity()
             readings["linear_acceleration"] = await self.get_linear_acceleration()
         except Exception as e:  # noqa: BLE001 - odometry is still useful without the IMU
+            if not self.odometry:
+                raise
             readings["imu_error"] = str(e)
         return readings
 

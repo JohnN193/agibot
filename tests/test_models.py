@@ -420,7 +420,7 @@ def _odom(x=0.0, y=0.0, yaw=0.0):
 
 async def test_movement_sensor(fake):
     fake.odom = _odom(1.0, 2.0, math.radians(45))
-    s = make(movement_sensor.G2MovementSensor)
+    s = make(movement_sensor.G2MovementSensor, odometry=True)
     o = await s.get_orientation()
     assert (o.o_z, o.theta) == pytest.approx((1.0, 45.0))
     assert (await s.get_linear_velocity()).x == 0.5
@@ -428,6 +428,17 @@ async def test_movement_sensor(fake):
     r = await s.get_readings()
     assert r["position_meters"] == {"x": 1.0, "y": 2.0, "z": 0.0}
     assert r["loc_confidence"] == 90
+
+
+async def test_movement_sensor_without_slam(fake):
+    fake.odom = _odom(1.0, 2.0, 0.0)
+    s = make(movement_sensor.G2MovementSensor)
+    props = await s.get_properties()
+    assert not props.orientation_supported and not props.linear_velocity_supported
+    with pytest.raises(NotImplementedError):
+        await s.get_orientation()
+    r = await s.get_readings()
+    assert "position_meters" not in r and "angular_velocity" in r
 
 
 async def test_power_sensor(fake):
