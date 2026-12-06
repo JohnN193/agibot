@@ -534,9 +534,11 @@ async def test_g2_commands(fake):
     assert r["ok"] is True
     assert fake.joints[fake_gdk.HEAD[0]] == 0.2
     assert (await g.do_command({"command": "maps"}))["count"] == 1
-    cleared = await g.do_command({"command": "clear_errors", "hal": True})
-    assert cleared["motion_control"]["ok"] is True and cleared["hal"]["ok"] is True
-    assert fake.cleared == ["motion_control", "hal"]
+    cleared = await g.do_command({"command": "clear_errors", "hal": True, "control_mode": 1})
+    # The real GDK raises when there is no motion-control error; the other steps still run.
+    assert cleared["motion_control"]["ok"] is False
+    assert cleared["hal"]["ok"] is True and cleared["control_mode"]["ok"] is True
+    assert fake.cleared == ["motion_control", "hal", "mode1"]
     assert (await g.do_command({"command": "slam_state"}))["message"] == "localized"
     res = await g.do_command({"command": "relative_move", "x_m": 1.0})
     assert res["state_name"] == "success"

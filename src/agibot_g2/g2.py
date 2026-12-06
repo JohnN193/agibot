@@ -111,12 +111,22 @@ class G2(Generic, EasyResource):
             req.joint_velocities = [speed] * len(names)
             return _result(await gdk.call(gdk.motion_interface(), "joint_control_request", req))
         if cmd == "clear_errors":
-            # After a collision or force-limit trip the motion controller stops taking
-            # commands ("Joint position control is braked"). Move whatever is pressing on
-            # the arm away first, or the error comes straight back.
-            out: Dict[str, Any] = {"motion_control": _result(await gdk.call(gdk.motion_interface(), "clear_motion_control_error"))}
+            # After a collision or force-limit trip the arms stop taking commands
+            # ("Joint position control is braked"). Move whatever is pressing on the arm
+            # away first, or it trips again. Each step is tried even if an earlier one
+            # fails: the GDK raises when there is no motion-control error to clear.
+            iface = gdk.motion_interface()
+            steps = [("motion_control", "clear_motion_control_error", ())]
             if command.get("hal", False):
-                out["hal"] = _result(await gdk.call(gdk.motion_interface(), "clear_hal_error"))
+                steps.append(("hal", "clear_hal_error", ()))
+            if command.get("control_mode") is not None:
+                steps.append(("control_mode", "set_control_mode", (int(command["control_mode"]),)))  # type: ignore[arg-type]
+            out: Dict[str, Any] = {}
+            for key, method, args in steps:
+                try:
+                    out[key] = _result(await gdk.call(iface, method, *args))
+                except Exception as e:  # noqa: BLE001
+                    out[key] = {"ok": False, "error": str(e)}
             await asyncio.sleep(0.5)
             out["status"] = (await self.status()).get("motion_control")
             return out

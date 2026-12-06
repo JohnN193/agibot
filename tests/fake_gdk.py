@@ -162,6 +162,10 @@ class Robot(RobotBody):
     def clear_hal_error(self):
         return MotionControl.clear_hal_error(self)
 
+    def set_control_mode(self, mode):
+        WORLD.cleared.append(f"mode{mode}")
+        return 0
+
     def get_motion_control_status(self):
         return MotionControl.get_motion_control_status(self)
 
@@ -181,7 +185,7 @@ class MotionControl:
 
     def clear_motion_control_error(self):
         WORLD.cleared.append("motion_control")
-        return 0
+        raise RuntimeError("ClearMotionControlError failed")
 
     def clear_hal_error(self):
         WORLD.cleared.append("hal")
