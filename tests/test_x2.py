@@ -309,3 +309,11 @@ async def test_x2_status_and_commands(x2ros):
     x2ros.services[aimdk.SRV_PRESET[0]] = preset
     out = await robot.do_command({"command": "preset_motion", "motion": "wave", "arm": "left"})
     assert seen == {"motion": 1002, "area": 1} and out["code"] == 0
+
+
+async def test_x2_ros_graph(x2ros):
+    robot = make(x2.X2)
+    out = await robot.do_command({"command": "ros_graph", "prefix": "/aima"})
+    assert "environment" in out and "aimdk_msgs" in out["environment"]
+    assert all(t.startswith("/aima") for t in out["topics"])
+    assert out["nodes"] == ["/fake"]

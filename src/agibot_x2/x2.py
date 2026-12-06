@@ -26,6 +26,7 @@ COMMANDS = [
     "preset_motion",
     "hand_type",
     "release",
+    "ros_graph",
 ]
 
 
@@ -104,6 +105,15 @@ class X2(Generic, EasyResource):
         if cmd == "release":
             aimdk.upper_body().release()
             return {"released": True}
+        if cmd == "ros_graph":
+            result: Dict[str, Any] = {"environment": ros.environment()}
+            graph = ros.backend().graph()
+            prefix = command.get("prefix")
+            if prefix:
+                for key in ("topics", "services"):
+                    graph[key] = {k: v for k, v in graph[key].items() if k.startswith(str(prefix))}
+            result.update(graph)
+            return result
         raise NotImplementedError(f"unknown command {cmd!r}; supported: {', '.join(COMMANDS)}")
 
     async def _preset(self, command: Mapping[str, ValueTypes]) -> Dict[str, Any]:

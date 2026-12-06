@@ -124,6 +124,10 @@ class FakeRos:
                     self.claws = {"left": msg.hand_pos[0], "right": msg.hand_pos[1]}
                 self._refresh()
 
+    def graph(self):
+        topics = {t: ["fake"] for t in sorted(set(self.messages) | self.subscribed)}
+        return {"topics": topics, "services": {s: ["fake"] for s in self.services}, "nodes": ["/fake"]}
+
     def stamp(self, header):
         header.stamp = Bag(sec=0, nanosec=0)
 

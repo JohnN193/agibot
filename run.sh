@@ -31,16 +31,43 @@ done
 # The X2 models need ROS 2 and the built AimDK workspace (aimdk_msgs) on PYTHONPATH.
 # Each is sourced only if it exists, so G2 machines without ROS are unaffected.
 ROS_SETUP="${AIMDK_ROS_SETUP:-/opt/ros/${ROS_DISTRO:-humble}/setup.bash}"
-AIMDK_SETUP="${AIMDK_SETUP:-${AIMDK_WS:-${HOME:-/root}/aimdk}/install/local_setup.bash}"
-for candidate in "$ROS_SETUP" "$AIMDK_SETUP"; do
+if [ -f "$ROS_SETUP" ]; then
+    echo "loading ROS environment from $ROS_SETUP" >&2
+    set +eu
+    # shellcheck disable=SC1090
+    source "$ROS_SETUP"
+    set -eu
+fi
+# viam-server usually runs as root, so ~/aimdk is rarely where the workspace is.
+# Use the first AimDK workspace found: $AIMDK_SETUP, $AIMDK_WS, then common places.
+shopt -s nullglob
+AIMDK_SETUP_CANDIDATES=(
+    ${AIMDK_SETUP:+"$AIMDK_SETUP"}
+    ${AIMDK_WS:+"$AIMDK_WS/install/local_setup.bash"}
+    "${HOME:-/root}"/aimdk*/install/local_setup.bash
+    /home/*/aimdk*/install/local_setup.bash
+    /home/*/*/aimdk*/install/local_setup.bash
+    /opt/aimdk*/install/local_setup.bash
+    /opt/agibot*/aimdk*/install/local_setup.bash
+    /agibot/*/aimdk*/install/local_setup.bash
+)
+shopt -u nullglob
+export AIMDK_SETUP_CANDIDATES="${AIMDK_SETUP_CANDIDATES[*]:-}"
+export AIMDK_SETUP_FOUND=""
+for candidate in ${AIMDK_SETUP_CANDIDATES[@]+"${AIMDK_SETUP_CANDIDATES[@]}"}; do
     if [ -f "$candidate" ]; then
-        echo "loading ROS environment from $candidate" >&2
+        echo "loading AimDK workspace from $candidate" >&2
         set +eu
         # shellcheck disable=SC1090
         source "$candidate"
         set -eu
+        AIMDK_SETUP_FOUND="$candidate"
+        break
     fi
 done
+if [ -z "$AIMDK_SETUP_FOUND" ]; then
+    echo "no AimDK workspace found (set AIMDK_SETUP or AIMDK_WS on the module); X2 models cannot import aimdk_msgs" >&2
+fi
 
 VENV="${VIAM_MODULE_DATA:-$MODULE_DIR}/venv"
 PYTHON="${AGIBOT_PYTHON:-python3}"
