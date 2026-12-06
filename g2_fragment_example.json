@@ -136,17 +136,17 @@
       "frame": {
         "parent": "head",
         "translation": {
-          "x": 63,
-          "y": 0,
-          "z": 108
+          "x": 95,
+          "y": 40.7,
+          "z": 99.7
         },
         "orientation": {
           "type": "ov_degrees",
           "value": {
-            "x": 0.896,
-            "y": 0,
-            "z": -0.443,
-            "th": -90
+            "x": 0.9068,
+            "y": 0.0213,
+            "z": -0.4211,
+            "th": -89.62
           }
         }
       }
@@ -161,17 +161,17 @@
       "frame": {
         "parent": "head",
         "translation": {
-          "x": 47,
-          "y": -7,
-          "z": -57
+          "x": 82.8,
+          "y": 33.5,
+          "z": -46.7
         },
         "orientation": {
           "type": "ov_degrees",
           "value": {
-            "x": 0.965,
-            "y": 0,
-            "z": -0.264,
-            "th": -90
+            "x": 0.967,
+            "y": 0.0048,
+            "z": -0.2548,
+            "th": -88.7
           }
         }
       }
@@ -186,17 +186,17 @@
       "frame": {
         "parent": "arm-left",
         "translation": {
-          "x": 80,
-          "y": 15,
-          "z": 55
+          "x": 95.7,
+          "y": -3.1,
+          "z": 64
         },
         "orientation": {
           "type": "ov_degrees",
           "value": {
-            "x": -0.682,
-            "y": 0,
-            "z": 0.731,
-            "th": -90
+            "x": -0.6843,
+            "y": 0.0026,
+            "z": 0.7292,
+            "th": -89.64
           }
         },
         "geometry": {
@@ -231,17 +231,17 @@
       "frame": {
         "parent": "arm-right",
         "translation": {
-          "x": 80,
-          "y": -15,
-          "z": 55
+          "x": 97.2,
+          "y": 0.2,
+          "z": 68
         },
         "orientation": {
           "type": "ov_degrees",
           "value": {
-            "x": -0.682,
-            "y": 0,
-            "z": 0.731,
-            "th": -90
+            "x": -0.6915,
+            "y": -0.0054,
+            "z": 0.7223,
+            "th": -91.11
           }
         },
         "geometry": {
@@ -272,6 +272,23 @@
       "model": "viam:agibot:g2-lidar",
       "attributes": {
         "lidar": "front"
+      },
+      "frame": {
+        "parent": "base",
+        "translation": {
+          "x": 167.2,
+          "y": 209.5,
+          "z": 328.6
+        },
+        "orientation": {
+          "type": "ov_degrees",
+          "value": {
+            "x": 0.1729,
+            "y": -0.0025,
+            "z": 0.9849,
+            "th": 0.83
+          }
+        }
       }
     },
     {
@@ -280,6 +297,23 @@
       "model": "viam:agibot:g2-lidar",
       "attributes": {
         "lidar": "back"
+      },
+      "frame": {
+        "parent": "base",
+        "translation": {
+          "x": -242.2,
+          "y": -201.4,
+          "z": 328.2
+        },
+        "orientation": {
+          "type": "ov_degrees",
+          "value": {
+            "x": -0.1743,
+            "y": 0.0071,
+            "z": 0.9847,
+            "th": 1.85
+          }
+        }
       }
     },
     {

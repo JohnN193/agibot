@@ -27,17 +27,25 @@ apart, so colors can be slightly off at object edges).
 
 ## Frames
 
-Neither the GDK nor the Genie Sim URDFs give the camera mounts, so the frames in
-`g2_fragment_example.json` were measured on G2-Genie (Dec 2026): the head RGB-D camera's height and
-tilt from the floor plane in its own depth cloud, its forward offset from the arms in that cloud,
-and the stereo and gripper cameras by fitting the corners of a chessboard that the head depth
-camera had located. Expect errors of a few centimeters and a degree or two.
+The URDF has no camera links. The G2 keeps each camera's pose in its own calibration files, in
+`/data/parameters/sensor/` on the robot: `extrinsic_end_T_<camera>.json` holds the per-robot
+calibration and `struct_end_T_<camera>.json` holds the CAD values. Rotations are quaternions
+(w, x, y, z) for optical frames: z out of the lens, x to the image's right, y down. For the head
+cameras, "end" is `head_link3`, which is the `head` arm's end frame. For the gripper cameras it is
+`gripper_{l,r}_camera_link`, which is the arm's end frame turned +90° (left) or -90° (right) about z.
+
+The frames in `g2_fragment_example.json` come from G2-Genie's calibration (the `_mani` files for the
+head). Each translation is the camera's optical center, in millimeters in the parent frame. The
+CAD values differ by less than a centimeter. `camera-forehead` uses the depth sensor's pose, because
+point clouds are in that frame; the color sensor is 23.6 mm to its right. `camera-mouth` uses the
+left stereo camera; the right one is 60.2 mm to its right.
 
 | Component | Parent | Translation (mm) | Points |
 |-----------|--------|------------------|--------|
-| `camera-forehead` (`head`) | `head` | 63, 0, 108 | forward, 26° down from the head's x axis |
-| `camera-mouth` (`head_stereo`, left camera) | `head` | 47, -7, -57 | forward, 15° down from the head's x axis |
-| `camera-left-hand` / `camera-right-hand` | `arm-left` / `arm-right` | 80, ±15, 55 | along the gripper, 43° toward the arm's -x (down when the cameras are upright) |
+| `camera-forehead` (`head`) | `head` | 95, 40.7, 99.7 | forward, 25° down from the head's x axis |
+| `camera-mouth` (`head_stereo`) | `head` | 82.8, 33.5, -46.7 | forward, 15° down |
+| `camera-left-hand` | `arm-left` | 95.7, -3.1, 64 | along the gripper, 43° toward the arm's -x |
+| `camera-right-hand` | `arm-right` | 97.2, 0.2, 68 | along the gripper, 44° toward the arm's -x |
 
 ## Configuration
 
