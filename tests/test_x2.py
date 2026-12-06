@@ -255,6 +255,32 @@ async def test_depth_camera(x2ros):
     assert struct.unpack(">4H", body[24:]) == (1, 2, 3, 1000)
 
 
+async def test_rgbd_head_falls_back_to_depthcam(x2ros):
+    feeds = camera.RGBD["head"]
+    stamp = Bag(stamp=Bag(sec=7, nanosec=0))
+    x2ros.messages[feeds["color"][1].topic] = Bag(format="jpeg", data=_jpeg(), header=stamp)
+    png = io.BytesIO()
+    depth = Image.new("I;16", (2, 2))
+    depth.putdata([1, 2, 3, 1000])
+    depth.save(png, format="PNG")
+    x2ros.messages[feeds["depth"][1].topic] = Bag(format="png16", data=png.getvalue(), header=stamp)
+    c = make(camera.X2Camera, camera="head", timeout_ms=200)
+    images, _ = await c.get_images()
+    by_name = {i.name: i for i in images}
+    assert by_name["color"].mime_type == CameraMimeType.JPEG
+    body = by_name["depth"].data
+    assert by_name["depth"].mime_type == CameraMimeType.VIAM_RAW_DEPTH and struct.unpack(">QQ", body[8:24]) == (2, 2)
+    assert struct.unpack(">4H", body[24:]) == (1, 2, 3, 1000)
+    images, _ = await c.get_images(filter_source_names=["depth"])
+    assert [i.name for i in images] == ["depth"]
+
+    # The robot's own driver wins when it publishes.
+    raw = struct.pack("<4H", 5, 6, 7, 8)
+    x2ros.messages[feeds["depth"][0].topic] = Bag(encoding="16UC1", width=2, height=2, step=4, data=raw, is_bigendian=0, header=stamp)
+    images, _ = await c.get_images(filter_source_names=["depth"])
+    assert struct.unpack(">4H", images[0].data[24:]) == (5, 6, 7, 8)
+
+
 async def test_lidar(x2ros):
     fields = [Bag(name=n, offset=4 * i, datatype=7, count=1) for i, n in enumerate(["x", "y", "z", "intensity"])]
     data = struct.pack("<4f", 1.0, 2.0, 3.0, 9.0) + struct.pack("<4f", float("nan"), 0, 0, 0)

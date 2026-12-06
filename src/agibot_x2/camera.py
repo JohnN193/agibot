@@ -61,6 +61,39 @@ COMPRESSED_TYPE = "sensor_msgs/msg/CompressedImage"
 INFO_TYPE = "sensor_msgs/msg/CameraInfo"
 
 
+class Feed(NamedTuple):
+    topic: str
+    type_name: str
+
+
+# RGB-D cameras served as one Viam camera with a "color" and a "depth" source. Each
+# stream lists the topics to try in order: the firmware's Orbbec driver first, then
+# the x2-depthcam publisher some X2s run instead (JPEG color, PNG 16-bit millimeter depth).
+RGBD: Dict[str, Dict[str, List[Feed]]] = {
+    "head": {
+        "color": [
+            Feed(PREFIX + "rgbd_head_front/rgb_image/compressed", COMPRESSED_TYPE),
+            Feed("/x2/depthcam/color/compressed", COMPRESSED_TYPE),
+        ],
+        "depth": [
+            Feed(PREFIX + "rgbd_head_front/depth_image", IMAGE_TYPE),
+            Feed("/x2/depthcam/depth_raw/png", COMPRESSED_TYPE),
+        ],
+    },
+}
+RGBD_INFO = {"head": PREFIX + "rgbd_head_front/rgb_camera_info"}
+
+
+def convert_depth_png(msg: Any) -> Tuple[bytes, CameraMimeType]:
+    """A 16-bit PNG depth CompressedImage (millimeters) as a Viam depth map."""
+    pil = Image.open(io.BytesIO(bytes(msg.data)))
+    width, height = pil.size
+    if pil.mode not in ("I;16", "I;16B", "I;16L", "I"):
+        raise ValueError(f"depth PNG is {pil.mode}, not 16-bit")
+    mm = [min(65535, max(0, int(v))) for v in pil.getdata()]
+    return depth_bytes(width, height, mm), CameraMimeType.VIAM_RAW_DEPTH
+
+
 def convert_image(msg: Any, jpeg_quality: int = 85) -> Tuple[bytes, CameraMimeType]:
     """A sensor_msgs/Image as JPEG, or as a Viam depth map for 16-bit (millimeter) depth."""
     enc = str(msg.encoding).lower()
@@ -116,6 +149,7 @@ class X2Camera(Camera, EasyResource):
         super().__init__(name)
         self.camera = "rgbd_color"
         self.source = CAMERAS[self.camera]
+        self.rgbd: Optional[Dict[str, List[Feed]]] = None
         self.compressed = True
         self.jpeg_quality = 85
         self.timeout_s = 2.0
@@ -130,14 +164,20 @@ class X2Camera(Camera, EasyResource):
     def validate_config(cls, config: ComponentConfig):
         attrs = struct_to_dict(config.attributes)
         camera = attrs.get("camera", "rgbd_color")
-        if camera not in CAMERAS:
-            raise ValueError(f"camera must be one of {sorted(CAMERAS)}, got {camera!r}")
+        if camera not in CAMERAS and camera not in RGBD:
+            raise ValueError(f"camera must be one of {sorted(set(CAMERAS) | set(RGBD))}, got {camera!r}")
         return [], []
 
     def reconfigure(self, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]):
         attrs = struct_to_dict(config.attributes)
         self.camera = str(attrs.get("camera", "rgbd_color"))
-        self.source = CAMERAS[self.camera]
+        self.rgbd = RGBD.get(self.camera)
+        if self.rgbd is not None:
+            self.source = Source(
+                self.rgbd["color"][0].topic, self.rgbd["color"][0].topic, RGBD_INFO[self.camera]
+            )
+        else:
+            self.source = CAMERAS[self.camera]
         self.compressed = bool(attrs.get("compressed", True)) and self.source.compressed is not None
         self.jpeg_quality = int(attrs.get("jpeg_quality", 85))
         self.timeout_s = float(attrs.get("timeout_ms", 2000)) / 1000.0
@@ -156,6 +196,8 @@ class X2Camera(Camera, EasyResource):
         timeout: Optional[float] = None,
         **kwargs,
     ) -> Tuple[List[NamedImage], ResponseMetadata]:
+        if self.rgbd is not None:
+            return await self._rgbd_images(filter_source_names)
         if filter_source_names and self.camera not in filter_source_names:
             return [], ResponseMetadata()
         msg, compressed = await self._frame()
@@ -167,6 +209,46 @@ class X2Camera(Camera, EasyResource):
         _captured_at(msg, meta)
         return [NamedImage(self.camera, data, mime)], meta
 
+    async def _stream(self, stream: str) -> Tuple[Any, Feed]:
+        """The freshest message among the stream's feeds; subscribes to all of them."""
+        assert self.rgbd is not None
+        feeds = self.rgbd[stream]
+        deadline = asyncio.get_running_loop().time() + self.timeout_s
+        while True:
+            for feed in feeds:
+                msg = ros.peek(feed.topic, feed.type_name, max_age=1.0)
+                if msg is not None:
+                    return msg, feed
+            if asyncio.get_running_loop().time() >= deadline:
+                topics = ", ".join(f.topic for f in feeds)
+                raise TimeoutError(f"no {self.camera} {stream} image within {self.timeout_s:.1f}s on any of: {topics}")
+            await asyncio.sleep(0.02)
+
+    async def _rgbd_images(self, filter_source_names: Optional[Sequence[str]]) -> Tuple[List[NamedImage], ResponseMetadata]:
+        wanted = [s for s in ("color", "depth") if not filter_source_names or s in filter_source_names]
+        images: List[NamedImage] = []
+        meta = ResponseMetadata()
+        errors = []
+        for stream in wanted:
+            try:
+                msg, feed = await self._stream(stream)
+            except TimeoutError as e:
+                errors.append(str(e))
+                continue
+            if feed.type_name == COMPRESSED_TYPE:
+                if stream == "depth":
+                    data, mime = await asyncio.to_thread(convert_depth_png, msg)
+                else:
+                    data, mime = convert_compressed(msg)
+            else:
+                data, mime = await asyncio.to_thread(lambda m=msg: convert_image(m, self.jpeg_quality))
+            if not images:
+                _captured_at(msg, meta)
+            images.append(NamedImage(stream, data, mime))
+        if not images and errors:
+            raise TimeoutError("; ".join(errors))
+        return images, meta
+
     async def get_point_cloud(
         self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
     ) -> Tuple[bytes, str]:
@@ -177,10 +259,11 @@ class X2Camera(Camera, EasyResource):
         return await ros.latest(self.source.info, INFO_TYPE, timeout=max(self.timeout_s, 2.5))
 
     async def get_properties(self, *, timeout: Optional[float] = None, **kwargs) -> Camera.Properties:
-        props = Camera.Properties(
-            supports_pcd=False,
-            mime_types=[CameraMimeType.VIAM_RAW_DEPTH if self.source.depth else CameraMimeType.JPEG],
-        )
+        if self.rgbd is not None:
+            mimes = [CameraMimeType.JPEG, CameraMimeType.VIAM_RAW_DEPTH]
+        else:
+            mimes = [CameraMimeType.VIAM_RAW_DEPTH if self.source.depth else CameraMimeType.JPEG]
+        props = Camera.Properties(supports_pcd=False, mime_types=mimes)
         try:
             info = await self._info()
             k = list(info.k)
@@ -204,5 +287,12 @@ class X2Camera(Camera, EasyResource):
     async def do_command(self, command: Mapping[str, ValueTypes], *, timeout: Optional[float] = None, **kwargs) -> Mapping[str, ValueTypes]:
         cmd = command.get("command")
         if cmd == "info":
-            return {"camera": self.camera, "topics": self.source._asdict(), "camera_info": ros.to_plain(await self._info())}
+            topics: Any = self.source._asdict()
+            if self.rgbd is not None:
+                topics = {s: [f.topic for f in feeds] for s, feeds in self.rgbd.items()}
+            try:
+                info = ros.to_plain(await self._info())
+            except TimeoutError as e:
+                info = str(e)
+            return {"camera": self.camera, "topics": topics, "camera_info": info}
         raise NotImplementedError(f"unknown command {cmd!r}; supported: info")
