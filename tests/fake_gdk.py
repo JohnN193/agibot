@@ -75,6 +75,7 @@ class World:
         self.direct_moves = []
         self.ee_moves = []
         self.gripper_effort = 0.0
+        self.gripper_position = -0.4
         self.images = {}
         self.cloud = None
         self.odom = None
@@ -123,7 +124,7 @@ class RobotBody:
         raise KeyError(key)
 
     def get_end_state(self, key):
-        joint = {"id": 1, "enable": True, "position": 10.0, "velocity": 0.0, "effort": WORLD.gripper_effort}
+        joint = {"id": 1, "enable": True, "position": WORLD.gripper_position, "velocity": 0.0, "effort": WORLD.gripper_effort}
         side = {"controlled": True, "type": 1, "names": ["gripper"], "end_states": [joint]}
         return {"left_end_state": side, "right_end_state": side}
 
@@ -145,6 +146,9 @@ class Robot(RobotBody):
         return RobotBody.get_end_state(self, "end_state")
 
     def move_end_effector_joint(self, positions, velocities, group):
+        # The omnipicker's joint range, as the real GDK enforces it.
+        if len(positions) != len(velocities) or any(not -0.7854 <= p <= 0.0 for p in positions):
+            raise RuntimeError("Failed to move end effector joint (servo)")
         WORLD.ee_moves.append((group, list(positions), list(velocities)))
         return 0
 

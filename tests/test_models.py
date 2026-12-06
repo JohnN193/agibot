@@ -244,10 +244,15 @@ async def test_gripper_sides(fake):
     left = make(gripper.G2LeftGripper, settle_sec=0.3)
     right = make(gripper.G2RightGripper, settle_sec=0.3)
     await left.open()
-    assert fake.ee_moves[-1] == ("left_tool", [0.0], [0.2])
-    fake.gripper_effort = 1.0
+    assert fake.ee_moves[-1] == ("left_tool", [gripper.OMNIPICKER_OPEN_RAD], [0.2])
+    fake.gripper_effort = 20.0
     assert await right.grab() is True
-    assert fake.ee_moves[-1] == ("right_tool", [1.0], [0.2])
+    assert fake.ee_moves[-1] == ("right_tool", [gripper.OMNIPICKER_CLOSED_RAD], [0.2])
+    await left.do_command({"command": "set_position", "position": 0.5})
+    assert fake.ee_moves[-1][1] == [gripper.OMNIPICKER_OPEN_RAD / 2]
+    # Closing all the way on nothing pushes hard too, but is not holding anything.
+    fake.gripper_position = 0.0
+    assert await right.grab() is False
     assert fake.direct_moves == []
 
 
@@ -260,7 +265,7 @@ async def test_gripper_sides_legacy_gdk(fake, monkeypatch):
     assert key == "gripper"
     assert set(action) == {"left_ee_state"}
     assert action["left_ee_state"]["joint_position"] == 0.0
-    fake.gripper_effort = 1.0
+    fake.gripper_effort = 20.0
     assert await right.grab() is True
     _, action = fake.direct_moves[-1]
     assert action["left_ee_state"]["joint_position"] == 0.0

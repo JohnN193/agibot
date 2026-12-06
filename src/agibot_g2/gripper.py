@@ -18,6 +18,19 @@ from . import gdk
 
 LOGGER = getLogger(__name__)
 
+# The omnipicker's joint runs from -pi/4 rad (open) to 0 (closed); the GDK rejects anything
+# outside it (its config/mc_impl_config.json, end_effector.omnipicker). Viam positions are 0
+# (open) to 1 (closed) and map onto it linearly.
+OMNIPICKER_OPEN_RAD = -0.7853981633974483
+OMNIPICKER_CLOSED_RAD = 0.0
+
+
+def omnipicker_joint(position: float) -> float:
+    """The omnipicker joint target (rad) for a 0 (open) .. 1 (closed) position."""
+    p = min(1.0, max(0.0, float(position)))
+    return OMNIPICKER_OPEN_RAD + p * (OMNIPICKER_CLOSED_RAD - OMNIPICKER_OPEN_RAD)
+
+
 # Last command sent for each side. direct_move takes both sides in one call, so a
 # command for one side repeats the other side's last command instead of leaving it out.
 _last_command: Dict[str, Dict[str, float]] = {}
@@ -45,7 +58,8 @@ class G2Gripper(Gripper, EasyResource, register=False):
         self.closed_position = 1.0
         self.velocity = 0.2
         self.effort = 0.0
-        self.holding_effort = 0.3
+        self.holding_effort = 5.0
+        self.closed_tolerance = 0.03
         self.settle_s = 3.0
         self._moving = False
 
@@ -69,7 +83,8 @@ class G2Gripper(Gripper, EasyResource, register=False):
         self.closed_position = float(attrs.get("closed_position", 1.0))
         self.velocity = float(attrs.get("velocity", 0.2))
         self.effort = float(attrs.get("effort", 0.0))
-        self.holding_effort = float(attrs.get("holding_effort", 0.3))
+        self.holding_effort = float(attrs.get("holding_effort", 5.0))
+        self.closed_tolerance = float(attrs.get("closed_tolerance", 0.03))
         self.settle_s = float(attrs.get("settle_sec", 3.0))
 
     async def _end_state(self) -> Any:
@@ -83,7 +98,8 @@ class G2Gripper(Gripper, EasyResource, register=False):
         position = min(1.0, max(0.0, float(position)))
         if gdk.body_interface() == "Robot":
             # Current GDKs: one position per hand for the omnipicker, group left_tool / right_tool.
-            result = await gdk.call("Robot", "move_end_effector_joint", [position], [float(self.velocity)], f"{self.SIDE}_tool")
+            target = omnipicker_joint(position)
+            result = await gdk.call("Robot", "move_end_effector_joint", [target], [float(self.velocity)], f"{self.SIDE}_tool")
             if isinstance(result, int) and result != 0:
                 raise RuntimeError(f"move_end_effector_joint failed ({result})")
             return
@@ -94,14 +110,17 @@ class G2Gripper(Gripper, EasyResource, register=False):
             raise RuntimeError(f"direct_move failed ({result})")
 
     async def _settle(self) -> None:
-        """Wait until the gripper stops moving (or settle_sec passes)."""
+        """Wait until the gripper stops moving (or settle_sec passes). The GDK reports no
+        gripper velocity, so this watches the position stop changing."""
         deadline = time.monotonic() + self.settle_s
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(0.3)
+        last: Optional[List[float]] = None
         while time.monotonic() < deadline:
-            joints = await self._joints()
-            if joints and all(abs(float(gdk.get(j, "velocity", 0.0) or 0.0)) < 0.5 for j in joints):
+            positions = [float(gdk.get(j, "position", 0.0) or 0.0) for j in await self._joints()]
+            if last is not None and positions and all(abs(a - b) < 0.005 for a, b in zip(positions, last)):
                 return
-            await asyncio.sleep(0.1)
+            last = positions
+            await asyncio.sleep(0.15)
 
     async def _move(self, position: float) -> None:
         self._moving = True
@@ -119,10 +138,17 @@ class G2Gripper(Gripper, EasyResource, register=False):
         return (await self.is_holding_something()).is_holding_something
 
     async def is_holding_something(self, *, extra: Optional[Dict[str, Any]] = None, **kwargs) -> Gripper.HoldingStatus:
+        # Closing on nothing also pushes the effort up (about 22 on the omnipicker, against
+        # about 1 when open), so the gripper is holding something when it pushes hard but
+        # stopped short of closed.
         joints = await self._joints()
         efforts = [abs(float(gdk.get(j, "effort", 0.0) or 0.0)) for j in joints]
-        holding = bool(efforts) and max(efforts) >= self.holding_effort
-        return Gripper.HoldingStatus(is_holding_something=holding, meta={"effort": max(efforts) if efforts else 0.0})
+        positions = [float(gdk.get(j, "position", 0.0) or 0.0) for j in joints]
+        effort = max(efforts) if efforts else 0.0
+        closed = omnipicker_joint(self.closed_position) if gdk.body_interface() == "Robot" else self.closed_position
+        short = bool(positions) and any(abs(p - closed) > self.closed_tolerance for p in positions)
+        holding = effort >= self.holding_effort and short
+        return Gripper.HoldingStatus(is_holding_something=holding, meta={"effort": effort, "position": positions[0] if positions else 0.0})
 
     async def stop(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs):
         self._moving = False
