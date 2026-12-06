@@ -309,3 +309,41 @@ async def test_x2_status_and_commands(x2ros):
     x2ros.services[aimdk.SRV_PRESET[0]] = preset
     out = await robot.do_command({"command": "preset_motion", "motion": "wave", "arm": "left"})
     assert seen == {"motion": 1002, "area": 1} and out["code"] == 0
+
+
+# --- power ---
+
+
+async def test_power_sensor(x2ros):
+    from agibot_x2 import power_sensor
+
+    x2ros.messages[power_sensor.PMU_TOPIC] = Bag(
+        battery_pack_voltage=50.0,
+        battery_voltage=49.8,
+        battery_current=-4.0,
+        battery_output_power=200.0,
+        battery_remaining_capacity_percentage=81,
+        battery_remaining_capacity=12000,
+        battery_temperature=31.0,
+        bms_status_bits=(1 << 2) | (1 << 8),
+        pmu_bool_status=(1 << 0) | (1 << 6),
+        bus_48v_voltage=48.1,
+    )
+    s = make(power_sensor.X2PowerSensor)
+    assert await s.get_voltage() == (50.0, False)
+    assert await s.get_current() == (4.0, False)
+    assert await s.get_power() == pytest.approx(200.0)
+    assert await s.get_battery_percent() == (81.0, False)
+    r = await s.get_readings()
+    assert r["charging"] is False
+    assert r["battery_faults"] == ["battery_under_voltage"]
+    assert r["pmu_faults"] == ["bus_48v_over_current"]
+    raw = await s.do_command({"command": "raw"})
+    assert raw["pmu"]["bms_flags"] == ["discharge", "battery_under_voltage"]
+
+    x2ros.messages[power_sensor.PMU_TOPIC] = Bag(
+        battery_pack_voltage=0.0, battery_voltage=52.0, battery_current=3.0, battery_remaining_capacity_percentage=40, bms_status_bits=1
+    )
+    assert await s.get_voltage() == (52.0, False)
+    assert await s.get_current() == (-3.0, False)
+    assert await s.get_battery_percent() == (40.0, True)

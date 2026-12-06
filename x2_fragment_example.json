@@ -153,6 +153,12 @@
       "attributes": {
         "imu": "torso"
       }
+    },
+    {
+      "name": "power",
+      "api": "rdk:component:power_sensor",
+      "model": "viam:agibot:x2-power",
+      "attributes": {}
     }
   ]
 }

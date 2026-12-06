@@ -26,6 +26,7 @@ from agibot_x2 import camera as x2_camera
 from agibot_x2 import gripper as x2_gripper
 from agibot_x2 import lidar as x2_lidar
 from agibot_x2 import movement_sensor as x2_movement_sensor
+from agibot_x2 import power_sensor as x2_power_sensor
 from agibot_x2 import x2
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
@@ -53,6 +54,7 @@ ALL = [
     x2_camera.X2Camera,
     x2_lidar.X2Lidar,
     x2_movement_sensor.X2MovementSensor,
+    x2_power_sensor.X2PowerSensor,
     x2_base.X2Base,
     x2.X2,
 ]
