@@ -151,6 +151,12 @@
       "short_description": "X2 IMU orientation, angular velocity and acceleration, plus GNSS"
     },
     {
+      "api": "rdk:component:power_sensor",
+      "model": "viam:agibot:x2-power",
+      "markdown_link": "viam_agibot_x2-power.md",
+      "short_description": "X2 battery voltage, current, charge level and charging status"
+    },
+    {
       "api": "rdk:component:base",
       "model": "viam:agibot:x2-base",
       "markdown_link": "viam_agibot_x2-base.md",

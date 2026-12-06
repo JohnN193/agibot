@@ -60,7 +60,7 @@ world
         └── head         neck (body_link5 → head_link3)
 ```
 
-The cameras, lidars and odometry have no frames in the example: the description this module uses has
+The cameras, lidars and IMU have no frames in the example: the description this module uses has
 no camera or lidar mounting offsets.
 
 ## Kinematics
@@ -92,10 +92,11 @@ for the chassis and grippers. Each arm model accepts a
 - [`viam:agibot:x2-camera`](viam_agibot_x2-camera.md) - RGB-D color or depth, stereo left or right, or rear head camera
 - [`viam:agibot:x2-lidar`](viam_agibot_x2-lidar.md) - Chest lidar point clouds
 - [`viam:agibot:x2-movementsensor`](viam_agibot_x2-movementsensor.md) - IMU, plus GNSS position
+- [`viam:agibot:x2-power`](viam_agibot_x2-power.md) - Battery level, voltage, current and charging status
 - [`viam:agibot:x2-base`](viam_agibot_x2-base.md) - Walking through locomotion velocity commands
 
 The X2 EDU has no cameras, lidar, GNSS or head and doesn't support end effectors, so only the `x2`,
-arm (not head), base and IMU models apply to it.
+arm (not head), base, IMU and power models apply to it.
 
 ## Where it runs
 

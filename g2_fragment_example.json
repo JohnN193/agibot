@@ -317,7 +317,7 @@
       }
     },
     {
-      "name": "odometry",
+      "name": "imu",
       "api": "rdk:component:movement_sensor",
       "model": "viam:agibot:g2-movementsensor",
       "attributes": {}
