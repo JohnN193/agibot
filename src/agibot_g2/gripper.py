@@ -160,7 +160,9 @@ class G2Gripper(Gripper, EasyResource, register=False):
         return (KinematicsFileFormat.KINEMATICS_FILE_FORMAT_UNSPECIFIED, b"")
 
     async def get_current_inputs(self, *args, **kwargs):
-        raise NotImplementedError("the G2 gripper has no kinematic inputs")
+        # No kinematic inputs (static frame), but return [] rather than failing so the frame system's
+        # CurrentInputs (used by motion and anything reading robot geometries) still works.
+        return []
 
     async def go_to_inputs(self, *args, **kwargs):
         raise NotImplementedError("the G2 gripper has no kinematic inputs")
