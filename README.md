@@ -60,7 +60,7 @@ world
         └── head         neck (body_link5 → head_link3)
 ```
 
-The cameras, lidars and odometry have no frames in the example: the description this module uses has
+The cameras, lidars and IMU have no frames in the example: the description this module uses has
 no camera or lidar mounting offsets.
 
 ## Kinematics
