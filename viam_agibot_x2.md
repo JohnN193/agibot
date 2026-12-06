@@ -43,6 +43,7 @@ safely (or on its stand) before you switch.
 | `preset_motion` | `motion` (`raise`, `wave`, `handshake`, `airkiss` or a motion id), `arm` (`left`/`right`, default `right`), `interrupt` (false) | Play a built-in arm motion (`SetMcPresetMotion`). Needs `STAND_DEFAULT`. |
 | `hand_type`     |           | Which end effector each wrist has (`gripper`, `dexterous_hand`, `none`). |
 | `release`       |           | Stop streaming upper body commands. The next arm, head or gripper move starts again from the measured pose. |
+| `ros_graph`     | `prefix` (optional topic/service prefix) | The ROS topics, services and nodes the module can see, plus its ROS environment and whether `aimdk_msgs` imports. Works without the AimDK workspace, for diagnosing setup. |
 
 ```json
 {"command": "set_mode", "mode": "UPPERBODY_REMOTE_SPLIT"}

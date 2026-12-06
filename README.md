@@ -109,9 +109,11 @@ unit (PC1). Run viam-server either:
   workspace built (`cd ~/aimdk && colcon build`), using the same `ROS_DOMAIN_ID` and DDS settings as the
   robot.
 
-`run.sh` sources `/opt/ros/$ROS_DISTRO/setup.bash` (default `humble`; or `$AIMDK_ROS_SETUP`) and the AimDK
-workspace's `install/local_setup.bash` (`$AIMDK_SETUP`, or under `$AIMDK_WS`, default `~/aimdk`) when they
-exist, so `rclpy` and `aimdk_msgs` are importable. The AimDK version has to match the robot's firmware.
+`run.sh` sources `/opt/ros/$ROS_DISTRO/setup.bash` (default `humble`; or `$AIMDK_ROS_SETUP`) and the first
+AimDK workspace `install/local_setup.bash` it finds: `$AIMDK_SETUP`, then `$AIMDK_WS/install/local_setup.bash`,
+then `aimdk*` workspaces under `$HOME`, `/home/*`, `/home/*/*` and `/opt`. viam-server usually runs as root, so
+set `AIMDK_SETUP` or `AIMDK_WS` in the module's `env` if your workspace is elsewhere. The AimDK version has to
+match the robot's firmware. The `x2` component's `ros_graph` command shows what the module found.
 
 The module makes one ROS node (`viam_agibot_x2`) and subscribes to each topic only when a component first
 needs it. AgiBot warns against starting many ROS nodes at once while the robot is standing or walking,

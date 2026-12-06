@@ -100,6 +100,13 @@ class RclpyBackend:
                 self._pubs[topic] = pub
         pub.publish(msg)
 
+    def graph(self) -> Dict[str, Any]:
+        """Topics, services and nodes this node can see; needs no aimdk_msgs."""
+        topics = {name: types for name, types in self.node.get_topic_names_and_types()}
+        services = {name: types for name, types in self.node.get_service_names_and_types()}
+        nodes = [f"{ns.rstrip('/')}/{n}" for n, ns in self.node.get_node_names_and_namespaces()]
+        return {"topics": topics, "services": services, "nodes": sorted(nodes)}
+
     def stamp(self, header: Any) -> None:
         header.stamp = self.node.get_clock().now().to_msg()
 
@@ -155,6 +162,30 @@ def reset_for_tests(fake: Any = None) -> None:
 
 def new(type_name: str) -> Any:
     return backend().new(type_name)
+
+
+def environment() -> Dict[str, Any]:
+    """What the module process sees of ROS and the AimDK, for diagnosing setup."""
+    keys = (
+        "ROS_DISTRO",
+        "ROS_DOMAIN_ID",
+        "RMW_IMPLEMENTATION",
+        "CYCLONEDDS_URI",
+        "FASTRTPS_DEFAULT_PROFILES_FILE",
+        "ROS_LOCALHOST_ONLY",
+        "AMENT_PREFIX_PATH",
+        "AIMDK_SETUP_FOUND",
+        "AIMDK_SETUP_CANDIDATES",
+        "HOME",
+        "USER",
+    )
+    env: Dict[str, Any] = {k: os.environ.get(k, "") for k in keys}
+    try:
+        importlib.import_module("aimdk_msgs.msg")
+        env["aimdk_msgs"] = "importable"
+    except ImportError as e:
+        env["aimdk_msgs"] = f"not importable: {e}"
+    return env
 
 
 def publish(topic: str, type_name: str, msg: Any) -> None:
