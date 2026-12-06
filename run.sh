@@ -55,6 +55,16 @@ shopt -u nullglob
 export AIMDK_SETUP_CANDIDATES="${AIMDK_SETUP_CANDIDATES[*]:-}"
 export AIMDK_SETUP_FOUND=""
 for candidate in ${AIMDK_SETUP_CANDIDATES[@]+"${AIMDK_SETUP_CANDIDATES[@]}"}; do
+    # Skip backup copies (aimdk.bak, aimdk.bak~, ...) unless named explicitly: they are
+    # usually an older AimDK left by a firmware update and miss newer messages.
+    case "$candidate" in
+        *.bak*/* | *~/*)
+            if [ "$candidate" != "${AIMDK_SETUP:-}" ]; then
+                echo "skipping AimDK backup workspace $candidate" >&2
+                continue
+            fi
+            ;;
+    esac
     if [ -f "$candidate" ]; then
         echo "loading AimDK workspace from $candidate" >&2
         set +eu
