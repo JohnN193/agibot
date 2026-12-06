@@ -25,6 +25,20 @@ and the GDK's intrinsics. For `head`, each point takes the color of the pixel it
 `head_color`, treating the RealSense's color and depth sensors as co-located (they are about 15 mm
 apart, so colors can be slightly off at object edges).
 
+## Frames
+
+Neither the GDK nor the Genie Sim URDFs give the camera mounts, so the frames in
+`g2_fragment_example.json` were measured on G2-Genie (Dec 2026): the head RGB-D camera's height and
+tilt from the floor plane in its own depth cloud, its forward offset from the arms in that cloud,
+and the stereo and gripper cameras by fitting the corners of a chessboard that the head depth
+camera had located. Expect errors of a few centimeters and a degree or two.
+
+| Component | Parent | Translation (mm) | Points |
+|-----------|--------|------------------|--------|
+| `camera-forehead` (`head`) | `head` | 63, 0, 108 | forward, 26° down from the head's x axis |
+| `camera-mouth` (`head_stereo`, left camera) | `head` | 47, -7, -57 | forward, 15° down from the head's x axis |
+| `camera-left-hand` / `camera-right-hand` | `arm-left` / `arm-right` | 80, ±15, 55 | along the gripper, 43° toward the arm's -x (down when the cameras are upright) |
+
 ## Configuration
 
 ```json
