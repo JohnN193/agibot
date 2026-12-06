@@ -75,7 +75,7 @@ class G2MovementSensor(MovementSensor, EasyResource):
 
     async def _odom(self) -> Any:
         if not self.odometry:
-            raise NotImplementedError("odometry uses AgiBot's SLAM and is off; set \"odometry\": true to use it")
+            raise NotImplementedError('odometry uses AgiBot\'s SLAM and is off; set "odometry": true to use it')
         odom = await gdk.call("Slam", "get_odom_info")
         if odom is None:
             raise RuntimeError("no odometry from the robot")
