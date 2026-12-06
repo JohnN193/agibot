@@ -203,7 +203,10 @@ class G2Base(Base, EasyResource):
             return await navigation.task_state()
         if cmd == "gdk_doc":
             name = str(command.get("name", ""))
-            return await gdk.run(lambda: gdk.describe_doc(name))
+            search = str(command.get("search", ""))
+            chars = int(command.get("chars", 500))  # type: ignore[arg-type]
+            limit = int(command.get("limit", 12))  # type: ignore[arg-type]
+            return await gdk.run(lambda: gdk.describe_doc(name, search, chars, limit))
         if cmd == "gdk_read":
             # Read-only: only no-argument get_* methods.
             iface, method = str(command.get("interface", "")), str(command.get("method", ""))

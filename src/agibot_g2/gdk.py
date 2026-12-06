@@ -115,20 +115,24 @@ def describe_api(match: str = "") -> Dict[str, Any]:
     return out
 
 
-def describe_doc(name: str) -> Dict[str, Any]:
+def describe_doc(name: str, search: str = "", chars: int = 500, limit: int = 12) -> Dict[str, Any]:
     """Full docstring of ``agibot_gdk.<name>`` (``Class`` or ``Class.method``), plus GDK files whose name mentions it."""
     obj: Any = sdk()
     for part in [p for p in name.split(".") if p]:
-        obj = getattr(obj, part)
+        obj = getattr(obj, part, None)
     out: Dict[str, Any] = {"doc": getattr(obj, "__doc__", "") or ""}
     if isinstance(obj, type):
         out["members"] = {m: repr(getattr(obj, m, None))[:200] for m in dir(obj) if not m.startswith("_")}
     root = os.path.dirname(os.path.dirname(os.path.dirname(str(getattr(sdk(), "__file__", "")))))
-    key = name.split(".")[-1].lower()
+    key = (search or name.split(".")[-1]).lower()
     hits: List[str] = []
     snippets: List[str] = []
+    docs: List[Dict[str, str]] = []
     for dirpath, _dirs, files in os.walk(root):
         for f in files:
+            if f == "search_index.json":
+                docs.extend(_search_index(os.path.join(dirpath, f), key, chars))
+                continue
             if f.endswith((".py", ".pyi", ".md", ".h", ".hpp", ".txt", ".json")):
                 fp = os.path.join(dirpath, f)
                 try:
@@ -140,17 +144,43 @@ def describe_doc(name: str) -> Dict[str, Any]:
                 if key and key in lower:
                     hits.append(fp)
                     start = 0
-                    while len(snippets) < 12:
+                    while len(snippets) < limit:
                         i = lower.find(key, start)
                         if i < 0:
                             break
-                        snippets.append(f"{fp}: " + text[max(0, i - 300) : i + 500])
+                        snippets.append(f"{fp}: " + text[max(0, i - 300) : i + chars])
                         start = i + len(key)
         if len(hits) > 50:
             break
     out["root"] = root
     out["files_mentioning"] = hits
     out["snippets"] = snippets
+    out["docs"] = docs[:limit]
+    return out
+
+
+def _search_index(path: str, key: str, chars: int) -> List[Dict[str, str]]:
+    """Sections of the GDK's HTML docs (mkdocs search index) whose title or text mentions key, as plain text."""
+    import html
+    import json
+    import re
+
+    try:
+        with open(path, errors="ignore") as fh:
+            index = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    out = []
+    for d in index.get("docs", []):
+        title, text = str(d.get("title", "")), str(d.get("text", ""))
+        if key in title.lower() or key in text.lower():
+            plain = html.unescape(re.sub(r"<[^>]+>", " ", text))
+            plain = re.sub(r"[ \t]+", " ", plain)
+            out.append(
+                {"location": str(d.get("location", "")), "title": html.unescape(re.sub(r"<[^>]+>", "", title)), "text": plain[:chars]}
+            )
+    # Sections whose title names the key first.
+    out.sort(key=lambda d: key not in d["title"].lower())
     return out
 
 
