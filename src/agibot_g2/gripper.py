@@ -2,6 +2,8 @@
 (``RobotBody.direct_move`` in older GDKs)."""
 
 import asyncio
+import json
+import math
 import time
 from typing import Any, ClassVar, Dict, List, Mapping, Optional
 
@@ -29,6 +31,32 @@ def omnipicker_joint(position: float) -> float:
     """The omnipicker joint target (rad) for a 0 (open) .. 1 (closed) position."""
     p = min(1.0, max(0.0, float(position)))
     return OMNIPICKER_OPEN_RAD + p * (OMNIPICKER_CLOSED_RAD - OMNIPICKER_OPEN_RAD)
+
+
+# Kinematics: one input, the omnipicker joint in radians. The finger joint is a branch off the base
+# so the output frame (tcp, at the gripper frame origin) doesn't move as the gripper opens and closes.
+OMNIPICKER_SVA = json.dumps(
+    {
+        "name": "g2-omnipicker",
+        "kinematic_param_type": "SVA",
+        "output_frames": ["tcp"],
+        "links": [
+            {"id": "base", "parent": "world", "translation": {"x": 0, "y": 0, "z": 0}},
+            {"id": "finger", "parent": "finger_joint", "translation": {"x": 0, "y": 0, "z": 0}},
+            {"id": "tcp", "parent": "base", "translation": {"x": 0, "y": 0, "z": 0}},
+        ],
+        "joints": [
+            {
+                "id": "finger_joint",
+                "type": "revolute",
+                "parent": "base",
+                "axis": {"x": 1, "y": 0, "z": 0},
+                "min": math.degrees(OMNIPICKER_OPEN_RAD),
+                "max": math.degrees(OMNIPICKER_CLOSED_RAD),
+            }
+        ],
+    }
+).encode()
 
 
 # Last command sent for each side. direct_move takes both sides in one call, so a
@@ -157,13 +185,27 @@ class G2Gripper(Gripper, EasyResource, register=False):
         return self._moving
 
     async def get_kinematics(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs):
-        return (KinematicsFileFormat.KINEMATICS_FILE_FORMAT_UNSPECIFIED, b"")
+        return (KinematicsFileFormat.KINEMATICS_FILE_FORMAT_SVA, OMNIPICKER_SVA)
 
-    async def get_current_inputs(self, *args, **kwargs):
-        raise NotImplementedError("the G2 gripper has no kinematic inputs")
+    async def _joint_rad(self) -> float:
+        """The omnipicker joint (rad, OMNIPICKER_OPEN_RAD open .. 0 closed)."""
+        joints = await self._joints()
+        if not joints:
+            raise RuntimeError(f"no {self.SIDE} end effector state from the GDK")
+        position = float(gdk.get(joints[0], "position", 0.0) or 0.0)
+        if gdk.body_interface() != "Robot":
+            # older GDKs report the 0 (open) .. 1 (closed) command scale
+            position = omnipicker_joint(position)
+        return min(OMNIPICKER_CLOSED_RAD, max(OMNIPICKER_OPEN_RAD, position))
 
-    async def go_to_inputs(self, *args, **kwargs):
-        raise NotImplementedError("the G2 gripper has no kinematic inputs")
+    async def get_current_inputs(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs) -> List[float]:
+        return [await self._joint_rad()]
+
+    async def go_to_inputs(self, values: List[float], *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs):
+        if len(values) != 1:
+            raise ValueError(f"the G2 gripper has 1 input (omnipicker joint, rad), got {len(values)}")
+        rad = min(OMNIPICKER_CLOSED_RAD, max(OMNIPICKER_OPEN_RAD, float(values[0])))
+        await self._move((rad - OMNIPICKER_OPEN_RAD) / (OMNIPICKER_CLOSED_RAD - OMNIPICKER_OPEN_RAD))
 
     async def do_command(self, command: Mapping[str, ValueTypes], *, timeout: Optional[float] = None, **kwargs) -> Mapping[str, ValueTypes]:
         cmd = command.get("command")
