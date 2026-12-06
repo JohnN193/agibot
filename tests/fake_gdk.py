@@ -72,6 +72,7 @@ class World:
     def reset(self):
         self.joints = {n: 0.0 for n in ARM_L + ARM_R + HEAD + BODY}
         self.joint_requests = []
+        self.cleared = []
         self.direct_moves = []
         self.ee_moves = []
         self.gripper_effort = 0.0
@@ -155,6 +156,12 @@ class Robot(RobotBody):
     def joint_control_request(self, req):
         return MotionControl.joint_control_request(self, req)
 
+    def clear_motion_control_error(self):
+        return MotionControl.clear_motion_control_error(self)
+
+    def clear_hal_error(self):
+        return MotionControl.clear_hal_error(self)
+
     def get_motion_control_status(self):
         return MotionControl.get_motion_control_status(self)
 
@@ -170,6 +177,14 @@ class MotionControl:
         for n, p in zip(req.joint_names, req.joint_positions):
             if n != WORLD.stuck_joint:
                 WORLD.joints[n] = p
+        return 0
+
+    def clear_motion_control_error(self):
+        WORLD.cleared.append("motion_control")
+        return 0
+
+    def clear_hal_error(self):
+        WORLD.cleared.append("hal")
         return 0
 
     def get_motion_control_status(self):

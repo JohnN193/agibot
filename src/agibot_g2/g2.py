@@ -1,5 +1,6 @@
 """Generic model for whole-robot G2 status and the GDK's SLAM, map and navigation commands."""
 
+import asyncio
 import math
 import uuid
 from typing import Any, ClassVar, Dict, List, Mapping, Optional
@@ -46,6 +47,7 @@ class G2(Generic, EasyResource):
         "cancel_task",
         "pause_task",
         "resume_task",
+        "clear_errors",
     ]
 
     def __init__(self, name: str):
@@ -108,6 +110,16 @@ class G2(Generic, EasyResource):
             req.joint_positions = positions
             req.joint_velocities = [speed] * len(names)
             return _result(await gdk.call(gdk.motion_interface(), "joint_control_request", req))
+        if cmd == "clear_errors":
+            # After a collision or force-limit trip the motion controller stops taking
+            # commands ("Joint position control is braked"). Move whatever is pressing on
+            # the arm away first, or the error comes straight back.
+            out: Dict[str, Any] = {"motion_control": _result(await gdk.call(gdk.motion_interface(), "clear_motion_control_error"))}
+            if command.get("hal", False):
+                out["hal"] = _result(await gdk.call(gdk.motion_interface(), "clear_hal_error"))
+            await asyncio.sleep(0.5)
+            out["status"] = (await self.status()).get("motion_control")
+            return out
         if cmd == "slam_state":
             return _result(await gdk.call("Slam", "get_slam_state"))
         if cmd == "start_mapping":

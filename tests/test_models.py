@@ -534,6 +534,9 @@ async def test_g2_commands(fake):
     assert r["ok"] is True
     assert fake.joints[fake_gdk.HEAD[0]] == 0.2
     assert (await g.do_command({"command": "maps"}))["count"] == 1
+    cleared = await g.do_command({"command": "clear_errors", "hal": True})
+    assert cleared["motion_control"]["ok"] is True and cleared["hal"]["ok"] is True
+    assert fake.cleared == ["motion_control", "hal"]
     assert (await g.do_command({"command": "slam_state"}))["message"] == "localized"
     res = await g.do_command({"command": "relative_move", "x_m": 1.0})
     assert res["state_name"] == "success"

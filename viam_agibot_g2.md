@@ -27,6 +27,7 @@ no frame.
 | `relative_move`  | `x_m`, `y_m`, `yaw_deg`, `wait` (true)                           | Move relative to the robot's current pose (`Pnc.relative_move`). |
 | `task_state`     |                                                                  | The current navigation task: state (`idle` ... `success`), type and message. |
 | `cancel_task`, `pause_task`, `resume_task` |                                        | Control the current navigation task. |
+| `clear_errors` | `hal` (bool, default false) | Clear the motion controller's error state after a collision or force-limit trip ("Joint position control is braked"). `hal: true` also resets motor (HAL) faults. Move whatever is pressing on the arm away first, or it trips again. Returns the motion control status afterwards. |
 
 ```json
 {"command": "navigate", "x_m": 2.0, "y_m": 0.5, "yaw_deg": 90}
