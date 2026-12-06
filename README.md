@@ -114,6 +114,13 @@ AimDK workspace `install/local_setup.bash` it finds: `$AIMDK_SETUP`, then `$AIMD
 then `aimdk*` workspaces under `$HOME`, `/home/*`, `/home/*/*` and `/opt`. viam-server usually runs as root, so
 set `AIMDK_SETUP` or `AIMDK_WS` in the module's `env` if your workspace is elsewhere. The AimDK version has to
 match the robot's firmware. The `x2` component's `ros_graph` command shows what the module found.
+If none is found, it uses the `aimdk_msgs` the robot firmware ships prebuilt in `/agibot/software/common`
+(`$AIMDK_FIRMWARE_PREFIX`), which is what an X2 development unit (PC2) has.
+
+From X2 firmware v1.2.0 the motion control unit (PC1, `10.0.1.40`) uses a Fast DDS discovery server
+instead of multicast, so a ROS node on PC2 can't see it unless it is a client of that server. Set
+`"ROS_DISCOVERY_SERVER": "10.0.1.40:11811"` in the module's `env`. Firmware that still uses multicast doesn't
+need it.
 
 The module makes one ROS node (`viam_agibot_x2`) and subscribes to each topic only when a component first
 needs it. AgiBot warns against starting many ROS nodes at once while the robot is standing or walking,

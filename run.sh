@@ -65,6 +65,15 @@ for candidate in ${AIMDK_SETUP_CANDIDATES[@]+"${AIMDK_SETUP_CANDIDATES[@]}"}; do
         break
     fi
 done
+# X2 firmware ships aimdk_msgs prebuilt in its common prefix, with no setup script.
+AIMDK_FIRMWARE_PREFIX="${AIMDK_FIRMWARE_PREFIX:-/agibot/software/common}"
+if [ -z "$AIMDK_SETUP_FOUND" ] && [ -d "$AIMDK_FIRMWARE_PREFIX/share/aimdk_msgs" ]; then
+    echo "loading aimdk_msgs from the robot firmware in $AIMDK_FIRMWARE_PREFIX" >&2
+    export AMENT_PREFIX_PATH="$AIMDK_FIRMWARE_PREFIX${AMENT_PREFIX_PATH:+:$AMENT_PREFIX_PATH}"
+    export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$AIMDK_FIRMWARE_PREFIX/lib"
+    export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$AIMDK_FIRMWARE_PREFIX/local/lib/python3.10/dist-packages"
+    AIMDK_SETUP_FOUND="$AIMDK_FIRMWARE_PREFIX"
+fi
 if [ -z "$AIMDK_SETUP_FOUND" ]; then
     echo "no AimDK workspace found (set AIMDK_SETUP or AIMDK_WS on the module); X2 models cannot import aimdk_msgs" >&2
 fi
