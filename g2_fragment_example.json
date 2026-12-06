@@ -127,7 +127,7 @@
       }
     },
     {
-      "name": "camera-head",
+      "name": "camera-forehead",
       "api": "rdk:component:camera",
       "model": "viam:agibot:g2-camera",
       "attributes": {
@@ -135,7 +135,7 @@
       }
     },
     {
-      "name": "camera-stereo",
+      "name": "camera-mouth",
       "api": "rdk:component:camera",
       "model": "viam:agibot:g2-camera",
       "attributes": {
