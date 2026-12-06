@@ -106,8 +106,7 @@ class X2Gripper(Gripper, EasyResource, register=False):
         return (KinematicsFileFormat.KINEMATICS_FILE_FORMAT_UNSPECIFIED, b"")
 
     async def get_current_inputs(self, *args, **kwargs):
-        # static frame: no inputs, but don't fail the frame system's CurrentInputs
-        return []
+        raise NotImplementedError("the X2 claw has no kinematic inputs")
 
     async def go_to_inputs(self, *args, **kwargs):
         raise NotImplementedError("the X2 claw has no kinematic inputs")

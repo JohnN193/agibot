@@ -256,6 +256,28 @@ async def test_gripper_sides(fake):
     assert fake.direct_moves == []
 
 
+async def test_gripper_inputs(fake):
+    g = make(gripper.G2LeftGripper, settle_sec=0.3)
+    fmt, data = await g.get_kinematics()
+    model = json.loads(data)
+    assert len(model["joints"]) == 1 and model["output_frames"] == ["tcp"]
+    fake.gripper_position = -0.4
+    assert await g.get_current_inputs() == [-0.4]
+    fake.gripper_position = -2.0  # out of range readings clamp to the joint limits
+    assert await g.get_current_inputs() == [gripper.OMNIPICKER_OPEN_RAD]
+    await g.go_to_inputs([gripper.OMNIPICKER_OPEN_RAD / 2])
+    assert fake.ee_moves[-1] == ("left_tool", [pytest.approx(gripper.OMNIPICKER_OPEN_RAD / 2)], [0.2])
+    with pytest.raises(ValueError):
+        await g.go_to_inputs([0.1, 0.2])
+
+
+async def test_gripper_inputs_legacy_gdk(fake, monkeypatch):
+    monkeypatch.delattr(fake_gdk, "Robot")
+    g = make(gripper.G2LeftGripper, settle_sec=0.3)
+    fake.gripper_position = 1.0  # legacy scale: 1 = closed
+    assert await g.get_current_inputs() == [gripper.OMNIPICKER_CLOSED_RAD]
+
+
 async def test_gripper_sides_legacy_gdk(fake, monkeypatch):
     monkeypatch.delattr(fake_gdk, "Robot")
     left = make(gripper.G2LeftGripper, settle_sec=0.3)
