@@ -240,8 +240,9 @@ def ensure_input_source_sync() -> None:
                 return False
             return int(resp.response.header.code) == 0
 
-        # ADD (1001) fails when the source exists already, so fall back to ENABLE (2001).
-        if not (attempt(1001) or attempt(2001)):
+        # ADD (1001) fails when the source exists already; then MODIFY (1002) so a changed
+        # priority or timeout takes effect, and ENABLE (2001) it.
+        if not (attempt(1001) or (attempt(1002) and attempt(2001)) or attempt(2001)):
             raise RuntimeError(f"could not register motion control input source {input_source_name()!r}")
         LOGGER.info("registered motion control input source %s", input_source_name())
         _input_registered = True

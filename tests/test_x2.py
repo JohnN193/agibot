@@ -207,11 +207,11 @@ async def test_base_needs_walk_mode_and_moves_straight(x2ros):
     assert not await b.is_moving()
 
 
-async def test_input_source_falls_back_to_enable(x2ros):
+async def test_existing_input_source_is_modified_then_enabled(x2ros):
     x2ros.registered_sources.add(aimdk.input_source_name())
     await aimdk.ensure_input_source()
     actions = [r.action.value for s, r in x2ros.calls if s == aimdk.SRV_SET_INPUT[0]]
-    assert actions == [1001, 2001]
+    assert actions == [1001, 1002, 2001]
 
 
 # --- cameras, lidar, IMU ---
