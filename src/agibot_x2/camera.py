@@ -173,9 +173,7 @@ class X2Camera(Camera, EasyResource):
         self.camera = str(attrs.get("camera", "rgbd_color"))
         self.rgbd = RGBD.get(self.camera)
         if self.rgbd is not None:
-            self.source = Source(
-                self.rgbd["color"][0].topic, self.rgbd["color"][0].topic, RGBD_INFO[self.camera]
-            )
+            self.source = Source(self.rgbd["color"][0].topic, self.rgbd["color"][0].topic, RGBD_INFO[self.camera])
         else:
             self.source = CAMERAS[self.camera]
         self.compressed = bool(attrs.get("compressed", True)) and self.source.compressed is not None
