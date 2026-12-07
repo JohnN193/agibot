@@ -10,7 +10,14 @@
       </geometry>
     </collision>
   </link>
-  <link name="head_link2" />
+  <link name="head_link2">
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.02 0.02 0.02" />
+      </geometry>
+    </collision>
+  </link>
   <link name="head_link3">
     <collision>
       <origin xyz="0.012 0 0.037" rpy="0 0 0" />

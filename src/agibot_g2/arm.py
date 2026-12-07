@@ -22,7 +22,7 @@ from viam.resource.easy_resource import EasyResource
 from viam.utils import ValueTypes, struct_to_dict
 
 from . import gdk
-from .kinematics import Chain, matrix_to_quat, quat_to_ov
+from .kinematics import GLB_CONTENT_TYPE, Chain, matrix_to_quat, quat_to_ov
 
 LOGGER = getLogger(__name__)
 
@@ -45,6 +45,7 @@ class G2JointGroup(Arm, EasyResource, register=False):
         super().__init__(name)
         self.chain = Chain.load(self.KINEMATICS)
         self.joint_names: List[str] = self.chain.joint_names
+        self._models: Optional[Dict[str, Mesh]] = None
         self.speed_degs = DEFAULT_SPEED_DEGS
         self.tolerance_degs = DEFAULT_TOLERANCE_DEGS
         self.move_timeout_s = 30.0
@@ -74,6 +75,7 @@ class G2JointGroup(Arm, EasyResource, register=False):
     def reconfigure(self, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]):
         attrs = struct_to_dict(config.attributes)
         self.chain = Chain.load(attrs.get("model_path") or self.KINEMATICS)
+        self._models = None
         self.joint_names = [str(n) for n in attrs.get("joint_names") or self.chain.joint_names]
         if len(self.joint_names) != len(self.chain.movable):
             raise ValueError(f"joint_names has {len(self.joint_names)} joints; the kinematics have {len(self.chain.movable)}")
@@ -110,7 +112,10 @@ class G2JointGroup(Arm, EasyResource, register=False):
     async def get_3d_models(
         self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
     ) -> Mapping[str, Mesh]:
-        return {}
+        # One GLB per link, keyed by link name, which is how Viam's viewer matches them to colliders.
+        if self._models is None:
+            self._models = {name: Mesh(content_type=GLB_CONTENT_TYPE, mesh=data) for name, data in self.chain.models().items()}
+        return self._models
 
     async def get_properties(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs) -> Arm.Properties:
         return Arm.Properties(support_manual_mode=False, support_cartesian_commands=False)

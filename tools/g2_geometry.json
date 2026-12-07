@@ -1,5 +1,5 @@
 {
-  "_comment": "Collision boxes for the G2 chains, sized by eye from Genie Sim's G2_NO_GRIPPER.urdf collision boxes and spheres. Meters. See tools/extract_chain.py.",
+  "_comment": "Collision boxes for the G2 chains, sized by eye from Genie Sim's G2_NO_GRIPPER.urdf collision boxes and spheres. Meters. See tools/extract_chain.py. Links with a 3D model but no segment of their own (base_link, body_link3, head_link2, arm links 2/4/6) get a 2 cm anchor box: Viam's viewer draws a link's model at its collider, so a link needs one to show a model.",
   "min_length": 0.03,
   "default": {
     "x": 0.08
@@ -74,7 +74,90 @@
       }
     },
     "head_link2": {
-      "skip": true
+      "box": {
+        "size": [
+          0.02,
+          0.02,
+          0.02
+        ]
+      }
+    },
+    "body_link3": {
+      "box": {
+        "size": [
+          0.02,
+          0.02,
+          0.02
+        ]
+      }
+    },
+    "arm_l_link2": {
+      "box": {
+        "size": [
+          0.02,
+          0.02,
+          0.02
+        ]
+      }
+    },
+    "arm_l_link4": {
+      "box": {
+        "size": [
+          0.02,
+          0.02,
+          0.02
+        ]
+      }
+    },
+    "arm_l_link6": {
+      "box": {
+        "size": [
+          0.02,
+          0.02,
+          0.02
+        ]
+      }
+    },
+    "arm_r_link2": {
+      "box": {
+        "size": [
+          0.02,
+          0.02,
+          0.02
+        ]
+      }
+    },
+    "arm_r_link4": {
+      "box": {
+        "size": [
+          0.02,
+          0.02,
+          0.02
+        ]
+      }
+    },
+    "arm_r_link6": {
+      "box": {
+        "size": [
+          0.02,
+          0.02,
+          0.02
+        ]
+      }
+    },
+    "base_link": {
+      "box": {
+        "size": [
+          0.02,
+          0.02,
+          0.02
+        ],
+        "xyz": [
+          0,
+          0,
+          0.16
+        ]
+      }
     }
   }
 }

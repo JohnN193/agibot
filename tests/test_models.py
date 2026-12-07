@@ -6,6 +6,7 @@ import math
 import os
 import random
 import struct
+import xml.etree.ElementTree as ET
 
 import fake_gdk
 import numpy as np
@@ -208,6 +209,19 @@ async def test_arm_moves_and_reads(fake):
     fmt, data = await a.get_kinematics()
     assert b"idx21_arm_l_joint1" in data
     assert not await a.is_moving()
+
+
+@pytest.mark.parametrize("cls", [arm.G2LeftArm, arm.G2RightArm, arm.G2Head, arm.G2Body])
+async def test_3d_models_match_colliders(fake, cls):
+    # Viam's viewer draws a link's model at its collider, so every model needs a box and every box a model.
+    a = make(cls)
+    models = await a.get_3d_models()
+    root = ET.fromstring(a.chain.urdf)
+    boxed = {link.get("name") for link in root.findall("link") if link.find("collision") is not None}
+    assert set(models) == boxed
+    for mesh in models.values():
+        assert mesh.content_type == "model/gltf-binary"
+        assert mesh.mesh[:4] == b"glTF"
 
 
 async def test_arm_rejects_out_of_limits(fake):

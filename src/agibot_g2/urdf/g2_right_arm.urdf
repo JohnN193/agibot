@@ -10,7 +10,14 @@
       </geometry>
     </collision>
   </link>
-  <link name="arm_r_link2" />
+  <link name="arm_r_link2">
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.02 0.02 0.02" />
+      </geometry>
+    </collision>
+  </link>
   <link name="arm_r_link3">
     <collision>
       <origin xyz="0.00525 0 0.166" rpy="0 0.031616 0" />
@@ -19,7 +26,14 @@
       </geometry>
     </collision>
   </link>
-  <link name="arm_r_link4" />
+  <link name="arm_r_link4">
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.02 0.02 0.02" />
+      </geometry>
+    </collision>
+  </link>
   <link name="arm_r_link5">
     <collision>
       <origin xyz="0 0 0.139" rpy="0 -0 0" />
@@ -28,7 +42,14 @@
       </geometry>
     </collision>
   </link>
-  <link name="arm_r_link6" />
+  <link name="arm_r_link6">
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <box size="0.02 0.02 0.02" />
+      </geometry>
+    </collision>
+  </link>
   <link name="arm_r_link7">
     <collision>
       <origin xyz="0.045 0 0" rpy="1.5708 -0 1.5708" />

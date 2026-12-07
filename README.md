@@ -73,10 +73,27 @@ flange poses the robot's own motion controller reports to within 0.1 mm (`test_c
 Other G2 revisions differ in joint coordinates (Genie Sim's `G2_NO_GRIPPER.urdf` puts the flanges
 about 650 mm lower), so check the chains against your robot.
 
-The description has no meshes, so each chain carries one collision box per link for Viam's 3D
-visualizer and motion planning, sized in `tools/g2_geometry.json`. The example fragment adds boxes
-for the chassis and grippers. Each arm model accepts a
-`model_path` to use your own URDF.
+The description has no meshes, so each chain carries one collision box per link for motion
+planning, sized in `tools/g2_geometry.json`. The example fragment adds boxes for the chassis and
+grippers. Each arm model accepts a `model_path` to use your own URDF.
+
+For Viam's 3D viewer the arm models also serve one GLB per link from `get_3d_models`
+(`src/agibot_g2/meshes/`), made by `tools/build_g2_meshes.py` from AgiBot's G2 MuJoCo model
+(`G2_t2v2_crsB` with omnipicker grippers), decimated to about 4 MB in all. The viewer draws a
+link's model at its collider, so each GLB is in its link's box frame, and links whose box would be
+empty (base_link, body_link3, head_link2, the arms' links 2, 4 and 6) carry a 2 cm anchor box. The
+chassis and wheels are drawn on the body's `base_link`, and each gripper (closed) on its arm's
+`link7`. Rebuild them after changing the chains:
+
+```sh
+make kinematics
+python3 tools/build_g2_meshes.py path/to/G2_mujoco/g2.xml src/agibot_g2/meshes
+```
+
+`tools/compare_mujoco.py` checks the chains against that MuJoCo model. They match exactly (body,
+head, and both arms out to the gripper base); the MuJoCo joint limits are wider (2° on every arm
+joint, and the head and waist pitch by more), and its hand cameras are turned 90° about the flange
+from the fragment's calibrated (and image-checked) ones.
 
 # AgiBot X2
 
