@@ -54,6 +54,8 @@ class _Velocity:
                     return False
                 self.zeros_left -= 1
         msg = ros.new(TYPE)
+        if hasattr(msg, "header"):
+            ros.stamp(msg.header)
         msg.source = aimdk.input_source_name()
         msg.forward_velocity = float(forward)
         msg.lateral_velocity = float(lateral)

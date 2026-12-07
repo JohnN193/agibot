@@ -441,8 +441,8 @@ class UpperBody:
                 delta = target - cur
                 self.setpoint[name] = target if abs(delta) <= step else cur + math.copysign(step, delta)
             msg = ros.new(UPPER_BODY_TYPE)
-            # A zero stamp makes motion control use its receive time, so clock skew between
-            # this computer and the robot can't get commands dropped.
+            # Motion control silently drops upper body commands with an old (or zero) stamp.
+            ros.stamp(msg.header)
             msg.header.frame_id = "mc_upper_body"
             msg.header.sequence = self.seq
             self.seq += 1

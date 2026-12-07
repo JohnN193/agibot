@@ -231,6 +231,12 @@ def publish(topic: str, type_name: str, msg: Any) -> None:
     backend().publish(topic, type_name, msg)
 
 
+def stamp(header: Any) -> None:
+    """Set header.stamp to now. Motion control drops commands whose stamp is too old,
+    which includes a zero stamp, so every command stream must carry the current time."""
+    backend().stamp(header)
+
+
 def peek(topic: str, type_name: str, max_age: Optional[float] = None) -> Optional[Any]:
     """The latest message on ``topic`` without waiting, or None. Subscribes on first use."""
     b = backend()

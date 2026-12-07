@@ -114,7 +114,10 @@ class FakeRos:
     def publish(self, topic, type_name, msg):
         with self.lock:
             self.published.append((topic, msg))
-            if topic == aimdk.UPPER_BODY_TOPIC and self.track:
+            # Like motion control, ignore upper body commands without a current stamp.
+            sec = getattr(msg.header.stamp, "sec", 0)
+            fresh = isinstance(sec, int) and abs(sec - time.time()) < 5
+            if topic == aimdk.UPPER_BODY_TOPIC and self.track and fresh:
                 for n, p in zip(aimdk.GROUP_JOINTS["arm"], msg.arm_pos):
                     self.joints[n] = p
                 if self.mode == aimdk.HEAD_MODE:
@@ -129,7 +132,8 @@ class FakeRos:
         return {"topics": topics, "services": {s: ["fake"] for s in self.services}, "nodes": ["/fake"]}
 
     def stamp(self, header):
-        header.stamp = Bag(sec=0, nanosec=0)
+        now = time.time()
+        header.stamp = Bag(sec=int(now), nanosec=int((now % 1) * 1e9))
 
     def call(self, service, type_name, request, attempts, attempt_timeout):
         self.calls.append((service, request))
