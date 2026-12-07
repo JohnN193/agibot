@@ -239,9 +239,13 @@ class G2JointGroup(Arm, EasyResource, register=False):
         )
 
     async def stop(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs):
+        was_moving = self._moving
         self._move_id += 1
         self._moving = False
-        if self.read_only:
+        # Only a move in progress needs stopping. A hold at the current position is a zero-length
+        # trajectory the GDK rejects ("filter positions size must be larger than 1"), and viam-server
+        # calls stop on every arm when the module shuts down.
+        if self.read_only or not was_moving:
             return
         # Hold where we are now.
         current = await self._positions_rad()

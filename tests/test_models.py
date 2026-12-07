@@ -238,6 +238,13 @@ async def test_arm_clamps_targets_just_past_a_limit(fake):
     assert fake.joint_requests[-1].joint_positions[5] == pytest.approx(1.0123)
 
 
+async def test_arm_stop_at_rest_sends_nothing(fake):
+    # viam-server stops every arm at shutdown; a hold at rest is a command the GDK rejects.
+    b = make(arm.G2Body)
+    await b.stop()
+    assert fake.joint_requests == []
+
+
 async def test_arm_reports_stall(fake, monkeypatch):
     monkeypatch.setattr(arm, "STALL_TIMEOUT_S", 0.5)
     fake.stuck_joint = fake_gdk.HEAD[0]
@@ -408,6 +415,13 @@ async def test_lidar_pcd(fake):
     header, body = data.split(b"DATA binary\n")
     assert b"POINTS 2" in header and b"FIELDS x y z intensity" in header
     assert struct.unpack("<8f", body) == (1, 2, 3, 9, 4, 5, 6, 7)
+
+
+async def test_lidar_unknown_command_says_not_implemented(fake):
+    # nav-stack's SLAM asks for get_laser_scan and switches to point clouds only when the error says so.
+    lid = make(lidar.G2Lidar, lidar="front")
+    with pytest.raises(NotImplementedError, match="not implemented"):
+        await lid.do_command({"command": "get_laser_scan"})
 
 
 async def test_lidar_images(fake):

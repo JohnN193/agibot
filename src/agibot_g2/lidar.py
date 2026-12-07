@@ -257,4 +257,7 @@ class G2Lidar(Camera, EasyResource):
                 "fields": [gdk.get(f, "name") for f in gdk.get(cloud, "fields") or []],
                 "timestamp_ns": gdk.get(cloud, "timestamp_ns"),
             }
-        raise NotImplementedError("supported commands: info")
+        # Say "not implemented" in words: the type name doesn't survive gRPC, and nav-stack's SLAM
+        # probes lidars with get_laser_scan and only falls back to get_point_cloud for good when the
+        # error text says so.
+        raise NotImplementedError(f"command {command.get('command')!r} not implemented; supported commands: info")
