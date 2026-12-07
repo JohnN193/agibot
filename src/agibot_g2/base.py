@@ -114,6 +114,8 @@ class G2Base(Base, EasyResource):
         self._move_id += 1
         self._moving = False
         await self._cancel_nav()
+        if (vx, vy, wz) != self._velocity:
+            self.logger.info("chassis twist vx=%.3f m/s vy=%.3f m/s wz=%.1f deg/s", vx, vy, math.degrees(wz))
         if vx == 0 and vy == 0 and wz == 0:
             await self._stop_velocity()
             return
@@ -192,6 +194,8 @@ class G2Base(Base, EasyResource):
         await self._drive(linear.y / 1000.0, -linear.x / 1000.0, math.radians(angular.z))
 
     async def stop(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs):
+        if self._velocity is not None or self._moving:
+            self.logger.info("base stop")
         self._move_id += 1
         self._moving = False
         await self._stop_velocity()
