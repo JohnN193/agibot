@@ -247,6 +247,29 @@ def ensure_input_source_sync() -> None:
         _input_registered = True
 
 
+async def check_control(what: str) -> None:
+    """Fail if a higher-priority input source (usually the remote) holds motion control.
+
+    Motion control only acts on commands from the active input source, the live one with the
+    highest priority. Without this check, moves from this module would be silently ignored.
+    """
+    try:
+        resp = await ros.call(*SRV_GET_INPUT, lambda req: None, attempts=3)
+    except (TimeoutError, AttributeError) as e:
+        LOGGER.debug("could not read the current input source: %s", e)
+        return
+    src = getattr(resp, "input_source", None)
+    name = str(getattr(src, "name", "") or "")
+    priority = int(getattr(src, "priority", 0) or 0)
+    if name and name != input_source_name() and priority > input_source_priority():
+        who = "the remote controller" if name == "rc" else f"input source {name!r}"
+        raise RuntimeError(
+            f"{what}: {who} (priority {priority}) has motion control, so the robot ignores this module "
+            f"({input_source_name()!r}, priority {input_source_priority()}). Turn the remote off or disconnect it, "
+            "or raise AIMDK_INPUT_PRIORITY in the module's env."
+        )
+
+
 async def ensure_input_source() -> None:
     import asyncio
 

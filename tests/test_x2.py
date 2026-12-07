@@ -381,3 +381,14 @@ async def test_power_sensor(x2ros):
     assert await s.get_voltage() == (52.0, False)
     assert await s.get_current() == (-3.0, False)
     assert await s.get_battery_percent() == (40.0, True)
+
+
+async def test_move_fails_when_remote_has_control(x2ros):
+    x2ros.set_mode(aimdk.HEAD_MODE)
+    x2ros.services[aimdk.SRV_GET_INPUT[0]] = lambda req: Bag(input_source=Bag(name="rc", priority=80, timeout=200))
+    head = make(arm.X2Head, **FAST)
+    with pytest.raises(RuntimeError, match="remote controller"):
+        await head.move_to_joint_positions(JointPositions(values=[5, 0]))
+    assert not x2ros.published_on(aimdk.UPPER_BODY_TOPIC)
+    x2ros.services[aimdk.SRV_GET_INPUT[0]] = lambda req: Bag(input_source=Bag(name=aimdk.input_source_name(), priority=40, timeout=1000))
+    await head.move_to_joint_positions(JointPositions(values=[5, 0]))

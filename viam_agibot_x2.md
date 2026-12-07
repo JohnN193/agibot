@@ -33,6 +33,13 @@ Components fail with a message naming the mode they need, unless they have `auto
 case they switch the robot themselves. Switching modes moves the robot, so make sure it is standing
 safely (or on its stand) before you switch.
 
+Motion control only acts on commands from its active input source: the live one with the highest priority.
+The remote controller registers as `rc` with priority 80 and stays active while its receiver is connected,
+even with the remote switched off, so it outranks this module (`sdk_viam`, priority 40). Arm, head, gripper
+and walking commands then fail with a message saying the remote has control. Disconnect the remote, or set
+`AIMDK_INPUT_PRIORITY` above 80 in the module's `env` (the remote then can't override Viam while Viam is
+sending commands). The robot also refuses to stand while it is charging.
+
 ## DoCommand
 
 | Command         | Arguments | Description |

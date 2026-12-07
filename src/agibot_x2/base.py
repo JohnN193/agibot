@@ -117,6 +117,7 @@ class X2Base(Base, EasyResource):
         if forward or lateral or angular:
             await aimdk.require_mode(aimdk.WALK_MODES, self.auto_mode, f"walking with {self.name}")
             await aimdk.ensure_input_source()
+            await aimdk.check_control(f"walking with {self.name}")
         velocity_stream().set(*self._clamp(forward, lateral, angular))
 
     async def _for(self, seconds: float, forward: float, lateral: float, angular: float) -> None:

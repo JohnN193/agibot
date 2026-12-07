@@ -65,6 +65,7 @@ class X2Gripper(Gripper, EasyResource, register=False):
     async def _move(self, position: float) -> Optional[Any]:
         await aimdk.require_mode([aimdk.ARM_MODE], self.auto_mode, f"moving {self.name}")
         await aimdk.ensure_input_source()
+        await aimdk.check_control(f"moving {self.name}")
         self._moving = True
         try:
             await asyncio.to_thread(aimdk.upper_body().set_claw, self.SIDE, position)

@@ -160,6 +160,7 @@ class X2JointGroup(Arm, EasyResource, register=False):
             raise PermissionError(f"{self.name} is read_only")
         await aimdk.require_mode([self.MODE], self.auto_mode, f"moving {self.name}")
         await aimdk.ensure_input_source()
+        await aimdk.check_control(f"moving {self.name}")
 
     async def _move_to(self, targets_rad: List[float], speeds_rad: List[float]) -> None:
         if len(targets_rad) != len(self.joint_names):
