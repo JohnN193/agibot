@@ -79,4 +79,4 @@ class X2Lidar(Camera, EasyResource):
                 "point_step": int(cloud.point_step),
                 "fields": [str(f.name) for f in cloud.fields],
             }
-        raise NotImplementedError("supported commands: info")
+        raise NotImplementedError(f"command {command.get('command')!r} not implemented; supported commands: info")
