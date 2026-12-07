@@ -523,6 +523,11 @@ async def test_base_set_velocity_and_power(fake):
     await asyncio.sleep(0.05)
     assert len(fake.twists) == n
     assert not await b.is_moving()
+    # Every drive from rest asks for chassis control again (a nav task or stop may have taken it).
+    await b.set_velocity(Vector3(x=0, y=-200, z=0), Vector3(x=0, y=0, z=0))
+    assert fake.twists[-1] == pytest.approx((-0.2, 0.0, 0.0))
+    assert fake.chassis_control == [base.DEFAULT_CONTROL_MODE] * 2
+    await b.stop()
 
 
 async def test_base_stop_cancels_navigation(fake):

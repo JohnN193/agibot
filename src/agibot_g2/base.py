@@ -24,9 +24,12 @@ from . import gdk, navigation
 # Wheel track from the Genie Sim G2 URDF (wheels at y = +/-0.218 m).
 WIDTH_M = 0.436
 
-# ``request_chassis_control`` modes are undocumented in GDK v2.1.0. ``Pnc`` task type 2 is
-# "remote_control", so that is the default guess; override with ``chassis_control_mode``.
-DEFAULT_CONTROL_MODE = 2
+# The GDK's own keyboard teleop example (examples/python/move_chassis.py) says
+# ``request_chassis_control`` always takes 0 ("接口固定传 0"); Ackermann vs crab steering is
+# only a matter of which twist fields are set. Override with ``chassis_control_mode``.
+DEFAULT_CONTROL_MODE = 0
+# The same example re-sends the twist at 50 Hz.
+DEFAULT_VELOCITY_RATE_HZ = 50.0
 
 
 def make_twist(vx: float, vy: float, wz: float) -> Any:
@@ -49,7 +52,7 @@ class G2Base(Base, EasyResource):
         self.control_mode = DEFAULT_CONTROL_MODE
         self.max_linear_mps = 0.5
         self.max_angular_dps = 60.0
-        self.velocity_period_s = 0.1
+        self.velocity_period_s = 1.0 / DEFAULT_VELOCITY_RATE_HZ
         self._moving = False
         self._move_id = 0
         self._velocity: Optional[tuple] = None
@@ -72,7 +75,7 @@ class G2Base(Base, EasyResource):
         self.control_mode = int(attrs.get("chassis_control_mode", DEFAULT_CONTROL_MODE))
         self.max_linear_mps = float(attrs.get("max_linear_mps", 0.5))
         self.max_angular_dps = float(attrs.get("max_angular_deg_per_sec", 60.0))
-        self.velocity_period_s = 1.0 / float(attrs.get("velocity_rate_hz", 10.0))
+        self.velocity_period_s = 1.0 / float(attrs.get("velocity_rate_hz", DEFAULT_VELOCITY_RATE_HZ))
         self._has_control = False
 
     # --- direct velocity control ---
@@ -114,7 +117,10 @@ class G2Base(Base, EasyResource):
         if vx == 0 and vy == 0 and wz == 0:
             await self._stop_velocity()
             return
-        if not self._has_control:
+        # Ask for chassis control at the start of every drive from rest, like the GDK example
+        # does on each key press: a navigation task (move_straight, spin) or another client
+        # takes control away, and twists sent without it are silently ignored.
+        if self._velocity is None or not self._has_control:
             await gdk.call("Pnc", "request_chassis_control", self.control_mode)
             self._has_control = True
         self._velocity = (vx, vy, wz)
@@ -136,6 +142,8 @@ class G2Base(Base, EasyResource):
 
     async def _relative(self, dx: float, dy: float, dyaw: float) -> None:
         await self._stop_velocity()
+        # A navigation task takes the chassis out of remote control.
+        self._has_control = False
         self._move_id += 1
         my_id = self._move_id
         self._moving = True

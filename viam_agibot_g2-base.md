@@ -3,7 +3,7 @@
 Viam `base` for the G2's wheeled chassis.
 
 - `set_velocity` and `set_power` drive the chassis directly: the module calls
-  `Pnc.request_chassis_control(chassis_control_mode)` once, then sends `Pnc.move_chassis(Twist)`
+  `Pnc.request_chassis_control(chassis_control_mode)` at the start of each drive from rest, then sends `Pnc.move_chassis(Twist)`
   at `velocity_rate_hz` until `stop`, a zero velocity, or another move. Viam's linear `y` is
   forward, `x` is right (the chassis can move sideways), and angular `z` is counterclockwise.
   `set_power` scales -1..1 by `max_linear_mps` and `max_angular_deg_per_sec`.
@@ -14,9 +14,8 @@ Viam `base` for the G2's wheeled chassis.
   on a map; see the `g2` component's `slam_state`.
 - `stop` stops the velocity stream (sending a zero twist) and cancels the current navigation task.
 
-The GDK (v2.1.0) does not document the values of `request_chassis_control`'s `control_mode`.
-The default, `2`, matches the `Pnc` task type "remote_control"; if the chassis does not move,
-try other modes with the `chassis_control` DoCommand and set `chassis_control_mode`.
+The GDK's keyboard teleop example (`examples/python/move_chassis.py` on the robot) always passes
+`0` to `request_chassis_control` and re-sends the twist at 50 Hz, so those are the defaults.
 
 ## Configuration
 
@@ -27,10 +26,10 @@ try other modes with the `chassis_control` DoCommand and set `chassis_control_mo
 | Name                      | Type  | Inclusion | Description |
 |---------------------------|-------|-----------|-------------|
 | `move_timeout_sec`        | float | Optional  | Longest a navigation move may take (default `60`). |
-| `chassis_control_mode`    | int   | Optional  | Mode passed to `Pnc.request_chassis_control` (default `2`). |
+| `chassis_control_mode`    | int   | Optional  | Mode passed to `Pnc.request_chassis_control` (default `0`). |
 | `max_linear_mps`          | float | Optional  | Linear speed at full power (default `0.5`). |
 | `max_angular_deg_per_sec` | float | Optional  | Turn rate at full power (default `60`). |
-| `velocity_rate_hz`        | float | Optional  | How often the twist is re-sent (default `10`). |
+| `velocity_rate_hz`        | float | Optional  | How often the twist is re-sent (default `50`). |
 
 ## DoCommand
 
