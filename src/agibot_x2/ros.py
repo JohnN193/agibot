@@ -11,11 +11,15 @@ load on robots without ROS. Tests swap in a fake with :func:`reset_for_tests`.
 import asyncio
 import importlib
 import os
+import sys
 import threading
 import time
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from viam.logging import getLogger
+
+from . import stdout_limit
+from .latest_messages import LatestMessages
 
 LOGGER = getLogger(__name__)
 
@@ -40,6 +44,15 @@ class RclpyBackend:
                 "sourced; run viam-server in the aimdk-dev container or on a PC set up for the AimDK (see the README)."
             ) from e
         self._rclpy = rclpy
+        # A request passes between several threads here (gRPC, the event loop, a worker, the ROS
+        # executors), and a Python thread that wants to run waits out the switch interval before the
+        # running one is made to yield. At the default 5 ms a call for a few bytes took about 80 ms.
+        interval_ms = float(os.environ.get("AIMDK_SWITCH_INTERVAL_MS", "0.5"))
+        if interval_ms > 0:
+            sys.setswitchinterval(interval_ms / 1000.0)
+        # before the first participant exists, since the DDS library starts printing with it
+        if stdout_limit.limit_stdout():
+            LOGGER.info("repeated lines on stdout are held back to a few a minute; set AIMDK_STDOUT=all to see them all")
         node_name = os.environ.get("AIMDK_NODE_NAME", NODE_NAME)
         # From X2 firmware v1.2 PC1 runs a Fast DDS discovery server and its nodes only
         # discover through it (ROS_DISCOVERY_SERVER), while PC2's sensor apps (cameras,
@@ -73,7 +86,23 @@ class RclpyBackend:
             depth=1,
         )
         self._lock = threading.Lock()
-        self._latest: Dict[str, Tuple[Any, float]] = {}
+        self._latest = LatestMessages()
+        self._types: Dict[str, Any] = {}
+        # AIMDK_SUBSCRIPTIONS=callback goes back to a callback and a Python object for every message
+        self._on_demand = os.environ.get("AIMDK_SUBSCRIPTIONS", "on_demand") != "callback"
+        from rclpy.serialization import deserialize_message
+
+        self._deserialize = deserialize_message
+        # Subscriptions live on nodes that no executor spins, one beside each spun node. The
+        # middleware keeps the newest message of each (history depth 1) and latest() takes it when
+        # a component asks. An executor that ran a callback for each message kept the interpreter
+        # busy enough that every call to the module waited its turn behind it.
+        self._readers: list = []
+        if self._on_demand:
+            self._readers.append(rclpy.create_node(node_name + "_reader"))
+            if self._local_node is not None:
+                self._readers.append(rclpy.create_node(node_name + "_local_reader", context=self._local_node.context))
+        self._take_locks: Dict[str, threading.Lock] = {}
         self._subs: Dict[str, Any] = {}
         self._pubs: Dict[str, Any] = {}
         self._clients: Dict[str, Any] = {}
@@ -113,16 +142,88 @@ class RclpyBackend:
         with self._lock:
             if topic in self._subs:
                 return
-
-            def store(msg: Any, topic: str = topic) -> None:
-                self._latest[topic] = (msg, time.monotonic())
-
             LOGGER.info("subscribing to %s", topic)
             cls = self.resolve(type_name)
-            self._subs[topic] = [n.create_subscription(cls, topic, store, self._sub_qos) for n in self._nodes()]
+            self._types[topic] = cls
+            self._take_locks[topic] = threading.Lock()
+            subs = []
+            if self._on_demand:
+                for node in self._readers:
+                    # the callback never runs, since nothing spins these nodes
+                    subs.append(node.create_subscription(cls, topic, lambda _msg: None, self._sub_qos, raw=True))
+            else:
+                for node in self._nodes():
+
+                    def store(msg: Any, topic: str = topic, source: str = node.get_name()) -> None:
+                        self._latest.store(topic, msg, time.monotonic(), source, decoded=True)
+
+                    subs.append(node.create_subscription(cls, topic, store, self._sub_qos))
+            self._subs[topic] = subs
+
+    def _take(self, topic: str) -> None:
+        """Move whatever has arrived on ``topic`` since the last call into the store."""
+        newest = None
+        with self._take_locks[topic]:
+            for sub in self._subs[topic]:
+                with sub.handle:
+                    got = sub.handle.take_message(sub.msg_type, True)
+                if got is None:
+                    continue
+                raw, info = got
+                received = int(info.get("received_timestamp", 0) or 0)
+                if newest is None or received > newest[1]:
+                    newest = (raw, received, sub.handle.get_logger_name())
+            if newest is None:
+                return
+            raw, received, source = newest
+            # callers measure age on the monotonic clock, and the middleware stamps arrival on the wall clock
+            age = max(0.0, time.time() - received / 1e9) if received else 0.0
+            self._latest.store(topic, raw, time.monotonic() - age, source)
 
     def latest(self, topic: str) -> Optional[Tuple[Any, float]]:
-        return self._latest.get(topic)
+        cls = self._types.get(topic)
+        if cls is None:
+            return None
+        if self._on_demand:
+            self._take(topic)
+        return self._latest.latest(topic, lambda raw: self._deserialize(raw, cls))
+
+    def stats(self) -> Dict[str, Any]:
+        return self._latest.stats(time.monotonic())
+
+    def measure(self, seconds: float) -> Dict[str, Any]:
+        """Count every message on the subscribed topics for ``seconds`` and give each topic's rate.
+
+        This puts a counting callback on each topic for the time it runs, which is the cost that
+        taking on demand avoids, so it is for looking at a robot and not for leaving on.
+        """
+        with self._lock:
+            topics = dict(self._types)
+        counts: Dict[str, Dict[str, list]] = {t: {} for t in topics}
+        subs = []
+        for topic, cls in topics.items():
+            for node in self._nodes():
+                tally = counts[topic].setdefault(node.get_name(), [0, 0])
+
+                def count(raw: Any, tally: list = tally) -> None:
+                    tally[0] += 1
+                    tally[1] += len(raw)
+
+                subs.append((node, node.create_subscription(cls, topic, count, self._sub_qos, raw=True)))
+        start = time.monotonic()
+        time.sleep(seconds)
+        elapsed = time.monotonic() - start
+        for node, sub in subs:
+            node.destroy_subscription(sub)
+        out: Dict[str, Any] = {}
+        for topic, by_node in counts.items():
+            best = max(by_node.values(), key=lambda v: v[0], default=[0, 0])
+            out[topic] = {
+                "per_s": round(best[0] / elapsed, 1),
+                "mean_bytes": round(best[1] / best[0]) if best[0] else 0,
+                "per_s_by_node": {name: round(v[0] / elapsed, 1) for name, v in by_node.items()},
+            }
+        return out
 
     def publish(self, topic: str, type_name: str, msg: Any) -> None:
         with self._lock:
@@ -225,6 +326,18 @@ def environment() -> Dict[str, Any]:
     except ImportError as e:
         env["aimdk_msgs"] = f"not importable: {e}"
     return env
+
+
+def stats() -> Dict[str, Any]:
+    """What components have read of each subscribed topic, see LatestMessages.stats. Empty for a backend that doesn't count."""
+    fn = getattr(backend(), "stats", None)
+    return fn() if callable(fn) else {}
+
+
+def measure(seconds: float) -> Dict[str, Any]:
+    """Each subscribed topic's real message rate, counted for ``seconds`` (blocking). Empty for a backend that can't."""
+    fn = getattr(backend(), "measure", None)
+    return fn(seconds) if callable(fn) else {}
 
 
 def publish(topic: str, type_name: str, msg: Any) -> None:

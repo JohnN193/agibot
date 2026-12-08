@@ -1,5 +1,6 @@
 """Generic component for the whole X2: status, motion modes, preset motions and raw joint states."""
 
+import asyncio
 from typing import Any, ClassVar, Dict, Mapping, Optional
 
 from typing_extensions import Self
@@ -27,6 +28,7 @@ COMMANDS = [
     "hand_type",
     "release",
     "ros_graph",
+    "ros_stats",
 ]
 
 
@@ -114,6 +116,12 @@ class X2(Generic, EasyResource):
                     graph[key] = {k: v for k, v in graph[key].items() if k.startswith(str(prefix))}
             result.update(graph)
             return result
+        if cmd == "ros_stats":
+            out: Dict[str, Any] = {"read": ros.stats()}
+            seconds = float(command.get("seconds", 0) or 0)
+            if seconds > 0:
+                out["rates"] = await asyncio.to_thread(ros.measure, min(seconds, 10.0))
+            return out
         raise NotImplementedError(f"unknown command {cmd!r}; supported: {', '.join(COMMANDS)}")
 
     async def _preset(self, command: Mapping[str, ValueTypes]) -> Dict[str, Any]:

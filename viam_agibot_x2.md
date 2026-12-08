@@ -53,6 +53,7 @@ sending commands). The robot also refuses to stand while it is charging.
 | `hand_type`     |           | Which end effector each wrist has (`gripper`, `dexterous_hand`, `none`). |
 | `release`       |           | Stop streaming upper body commands. The next arm, head or gripper move starts again from the measured pose. |
 | `ros_graph`     | `prefix` (optional topic/service prefix) | The ROS topics, services and nodes the module can see, plus its ROS environment and whether `aimdk_msgs` imports. Works without the AimDK workspace, for diagnosing setup. |
+| `ros_stats`     | `seconds` (optional, at most 10) | `read`: for each topic the module has subscribed to, how many messages components have read and how many of those had to be unpacked. With `seconds`, also `rates`: every message on those topics is counted for that long, giving each topic's real rate, its mean size, and the rate through each of the module's nodes. Counting costs what the module otherwise avoids, so it is for diagnosing. |
 
 ```json
 {"command": "set_mode", "mode": "UPPERBODY_REMOTE_SPLIT"}

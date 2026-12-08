@@ -140,9 +140,23 @@ instead of multicast, so a ROS node on PC2 can't see it unless it is a client of
 `"ROS_DISCOVERY_SERVER": "10.0.1.40:11811"` in the module's `env`. Firmware that still uses multicast doesn't
 need it.
 
-The module makes one ROS node (`viam_agibot_x2`) and subscribes to each topic only when a component first
-needs it. AgiBot warns against starting many ROS nodes at once while the robot is standing or walking,
-and against pulling raw camera streams across computers.
+The module makes one ROS node (`viam_agibot_x2`) for its publishers and service calls, and a second
+(`viam_agibot_x2_reader`) that holds its subscriptions and is never spun. With `ROS_DISCOVERY_SERVER` set it
+makes the same pair again (`..._local`, `..._local_reader`) in a context that discovers by multicast, since
+the robot's sensor topics are only found that way. All of them are made once, when the first X2 component
+starts. It subscribes to each topic only when a component first needs it. No callback runs for a message: the ROS layer keeps the newest one of each topic and the module takes
+and unpacks it when a component asks. Running a callback for every message kept the module busy enough
+that every call to it waited its turn behind them. Set
+`"AIMDK_SUBSCRIPTIONS": "callback"` in the module's `env` to go back to a callback per message. The `x2`
+component's `ros_stats` command shows what has been read, and with `seconds` how fast each topic delivers.
+
+AgiBot warns against starting many ROS nodes at once while the robot is standing or walking, and against
+pulling raw camera streams across computers.
+
+The robot's DDS library prints a warning for every piece of a large message from a publisher it has not
+discovered, hundreds of lines a second on a running X2, and viam-server logs each line a module prints.
+The module therefore lets the first three lines of a kind through each minute and reports how many more
+it held back. Set `"AIMDK_STDOUT": "all"` in the module's `env` to see every line.
 
 ## Motion modes and safety
 
