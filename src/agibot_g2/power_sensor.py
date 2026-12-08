@@ -116,12 +116,19 @@ class _PowerReadings:
 class G2PowerSensor(_PowerReadings, PowerSensor, EasyResource):
     MODEL: ClassVar[Any] = "viam:agibot:g2-power"
 
-    async def get_battery_percent(self) -> Tuple[float, bool]:
+    async def get_battery_percent(
+        self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
+    ) -> Tuple[float, bool]:
         """Charge (0-100, averaged over the batteries) and whether any battery is charging."""
         batteries = self._batteries(await self._state())
         socs = [v for v in (_num(gdk.get(b, "battery_soc")) for b in batteries) if v is not None]
         charging = any(_num(gdk.get(b, "battery_charging_status")) for b in batteries)
         return (sum(socs) / len(socs) if socs else 0.0, bool(charging))
+
+    async def get_properties(
+        self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
+    ) -> PowerSensor.Properties:
+        return PowerSensor.Properties(is_battery_percent_supported=True, is_charging_supported=True)
 
     async def get_voltage(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs) -> Tuple[float, bool]:
         volts = [_num(gdk.get(b, "battery_output_voltage")) for b in self._batteries(await self._state())]
@@ -139,75 +146,3 @@ class G2PowerSensor(_PowerReadings, PowerSensor, EasyResource):
             if v is not None and a is not None:
                 total += v * a
         return total
-
-
-# --- GetProperties / GetBatteryPercent for viam-sdk versions that lack them ---
-
-_SERVICE = "/viam.component.powersensor.v1.PowerSensorService/"
-
-
-def _battery_messages() -> Dict[str, Any]:
-    """Message classes wire-compatible with the power sensor API's battery messages."""
-    from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
-
-    f = descriptor_pb2.FileDescriptorProto(name="agibot_g2/powersensor_battery.proto", package="agibot_g2.powersensor", syntax="proto3")
-    T = descriptor_pb2.FieldDescriptorProto
-
-    def msg(name: str, fields: List[Tuple[str, int, int]]) -> None:
-        m = f.message_type.add(name=name)
-        for fname, number, ftype in fields:
-            m.field.add(name=fname, number=number, type=ftype, label=T.LABEL_OPTIONAL)
-
-    # Requests carry name = 1 (and extra = 99, which is ignored here).
-    msg("NameRequest", [("name", 1, T.TYPE_STRING)])
-    msg("GetBatteryPercentResponse", [("percent", 1, T.TYPE_DOUBLE), ("is_charging", 2, T.TYPE_BOOL)])
-    msg("GetPropertiesResponse", [("is_battery_percent_supported", 1, T.TYPE_BOOL), ("is_charging_supported", 2, T.TYPE_BOOL)])
-    pool = descriptor_pool.DescriptorPool()
-    pool.Add(f)
-    return {
-        n: message_factory.GetMessageClass(pool.FindMessageTypeByName(f"agibot_g2.powersensor.{n}"))
-        for n in ("NameRequest", "GetBatteryPercentResponse", "GetPropertiesResponse")
-    }
-
-
-def _install_battery_rpcs() -> None:
-    import dataclasses
-
-    import grpclib.const
-    from viam.components.power_sensor.service import PowerSensorRPCService
-    from viam.resource.registry import Registry
-
-    reg = Registry._APIS.get(PowerSensor.API)
-    if reg is None or "GetBatteryPercent" in getattr(PowerSensorRPCService, "__dict__", {}):
-        return  # the SDK already serves them
-    m = _battery_messages()
-
-    class BatteryPowerSensorRPCService(PowerSensorRPCService):
-        async def GetProperties(self, stream: Any) -> None:
-            request = await stream.recv_message()
-            sensor = self.get_resource(request.name)
-            supported = hasattr(sensor, "get_battery_percent")
-            await stream.send_message(m["GetPropertiesResponse"](is_battery_percent_supported=supported, is_charging_supported=supported))
-
-        async def GetBatteryPercent(self, stream: Any) -> None:
-            request = await stream.recv_message()
-            sensor = self.get_resource(request.name)
-            if not hasattr(sensor, "get_battery_percent"):
-                raise NotImplementedError("this power sensor does not report battery percent")
-            percent, charging = await sensor.get_battery_percent()
-            await stream.send_message(m["GetBatteryPercentResponse"](percent=percent, is_charging=charging))
-
-        def __mapping__(self) -> Dict[str, Any]:
-            out = dict(super().__mapping__())
-            unary = grpclib.const.Cardinality.UNARY_UNARY
-            out[_SERVICE + "GetProperties"] = grpclib.const.Handler(self.GetProperties, unary, m["NameRequest"], m["GetPropertiesResponse"])
-            out[_SERVICE + "GetBatteryPercent"] = grpclib.const.Handler(
-                self.GetBatteryPercent, unary, m["NameRequest"], m["GetBatteryPercentResponse"]
-            )
-            return out
-
-    with Registry._lock:
-        Registry._APIS[PowerSensor.API] = dataclasses.replace(reg, rpc_service=BatteryPowerSensorRPCService)
-
-
-_install_battery_rpcs()

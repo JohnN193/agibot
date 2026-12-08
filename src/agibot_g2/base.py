@@ -183,11 +183,7 @@ class G2Base(Base, EasyResource):
         IDLE, FAIL, SUCCESS or CANCELED state"), so watch for the task it starts.
         """
         before = await navigation.task_state()
-        if (
-            self._control_task_id is not None
-            and before["task_id"] == self._control_task_id
-            and before["state"] in navigation.ACTIVE_STATES
-        ):
+        if self._control_task_id is not None and before["task_id"] == self._control_task_id and before["state"] in navigation.ACTIVE_STATES:
             self._has_control = True
             return
         await gdk.call("Pnc", "request_chassis_control", self.control_mode)

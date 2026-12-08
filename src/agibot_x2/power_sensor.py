@@ -15,8 +15,6 @@ from viam.resource.base import ResourceBase
 from viam.resource.easy_resource import EasyResource
 from viam.utils import SensorReading, ValueTypes
 
-import agibot_g2.power_sensor  # noqa: F401 - installs GetProperties / GetBatteryPercent
-
 from . import ros
 
 PMU_TOPIC = "/aima/hal/pmu/state"
@@ -118,10 +116,17 @@ class X2PowerSensor(PowerSensor, EasyResource):
     def _percent(s: Any) -> float:
         return _num(getattr(s, "battery_remaining_capacity_percentage", None)) or 0.0
 
-    async def get_battery_percent(self) -> Tuple[float, bool]:
+    async def get_battery_percent(
+        self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
+    ) -> Tuple[float, bool]:
         """Charge (0-100) and whether the battery is charging."""
         s = await self._state()
         return self._percent(s), self._charging(s)
+
+    async def get_properties(
+        self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
+    ) -> PowerSensor.Properties:
+        return PowerSensor.Properties(is_battery_percent_supported=True, is_charging_supported=True)
 
     async def get_voltage(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs) -> Tuple[float, bool]:
         return self._volts(await self._state()), False

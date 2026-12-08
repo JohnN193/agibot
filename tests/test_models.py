@@ -784,6 +784,8 @@ async def test_power_sensor(fake):
     assert r["charger_input_watts"] == pytest.approx(740.0)
     assert "chassis" in await s.do_command({"command": "raw"})
     assert await s.get_battery_percent() == (pytest.approx(73.0), True)
+    props = await s.get_properties()
+    assert props.is_battery_percent_supported and props.is_charging_supported
 
 
 async def test_power_sensor_serves_battery_rpcs():
