@@ -1,7 +1,9 @@
 """An in-memory stand-in for ``agibot_gdk``, shaped like the GDK's documented Python API."""
 
 import enum
+import math
 import struct
+import time
 from types import SimpleNamespace
 
 ARM_L = [f"idx2{i}_arm_l_joint{i}" for i in range(1, 8)]
@@ -80,8 +82,14 @@ class World:
         self.images = {}
         self.cloud = None
         self.odom = None
+        # AgiBot's chassis odometry in the TF tree: t (s) -> (x, y, yaw) of base_link in odom.
+        # None: no odom frame. tf_lag_s: how old its latest transform is.
+        self.odom_path = None
+        self.tf_lag_s = 0.0
         self.pnc_requests = []
         self.twists = []
+        self.ignored_twists = []
+        self.control_task_id = None
         self.chassis_control = []
         self.task = {"task_id": 0, "state": 0, "message": ""}
         self.task_polls_until_done = 2
@@ -219,11 +227,18 @@ class Lidar:
 
 class Imu:
     def get_latest_imu(self, imu_type, timeout):
+        # Level and turning counterclockwise at 1 rad/s, acceleration in g as on G2-Genie. Like
+        # its chassis IMU, kImuChassis is mounted z-down (front-right-down); the others z-up.
+        if imu_type == ImuType.kImuChassis:
+            return SimpleNamespace(
+                timestamp_ns=1,
+                angular_velocity=SimpleNamespace(x=0.0, y=0.0, z=-1.0),
+                linear_acceleration=SimpleNamespace(x=0.0, y=0.0, z=-1.0),
+            )
         return SimpleNamespace(
             timestamp_ns=1,
-            orientation=_xyz(w=1.0),
             angular_velocity=SimpleNamespace(x=0.0, y=0.0, z=1.0),
-            linear_acceleration=SimpleNamespace(x=0.0, y=0.0, z=9.8),
+            linear_acceleration=SimpleNamespace(x=0.0, y=0.0, z=1.0),
         )
 
 
@@ -238,7 +253,7 @@ class Slam:
 class Pnc:
     def get_task_state(self):
         t = WORLD.task
-        if t["state"] == 2:
+        if t["state"] == 2 and t["task_id"] != WORLD.control_task_id:
             WORLD.task_polls_until_done -= 1
             if WORLD.task_polls_until_done <= 0:
                 t["state"] = 9
@@ -246,7 +261,7 @@ class Pnc:
 
     def _start(self, kind, req):
         WORLD.pnc_requests.append((kind, req))
-        WORLD.task = {"task_id": WORLD.task["task_id"] + 1, "state": 2, "message": ""}
+        WORLD.task = {"task_id": WORLD.task["task_id"] + 1, "state": 2, "type": 1, "message": ""}
         return 0
 
     def relative_move(self, req):
@@ -261,10 +276,43 @@ class Pnc:
         return 0
 
     def request_chassis_control(self, control_mode):
+        # Like the G2: control is a Pnc task (type 3 on the robot, though the GDK header says
+        # 2), refused (only logged) unless the current task is idle, cancelled, failed or succeeded.
         WORLD.chassis_control.append(control_mode)
+        if WORLD.task["state"] in (0, 7, 8, 9):
+            WORLD.task = {"task_id": WORLD.task["task_id"] + 1, "state": 2, "type": 3, "message": ""}
+            WORLD.control_task_id = WORLD.task["task_id"]
 
     def move_chassis(self, twist):
-        WORLD.twists.append((twist.linear.x, twist.linear.y, twist.angular.z))
+        # Twists only reach the chassis while the control task runs.
+        t = WORLD.task
+        held = t["task_id"] == WORLD.control_task_id and t["state"] == 2
+        (WORLD.twists if held else WORLD.ignored_twists).append((twist.linear.x, twist.linear.y, twist.angular.z))
+
+
+class TF:
+    """The GDK's TF tree, with only AgiBot's odom frame."""
+
+    def _at(self, target_frame, source_frame, time_ns):
+        # Like G2-Genie: lookup_transform("odom", "base_link") gives odom's pose in base_link (the
+        # stored base_link -> odom transform), the inverse of base_link's pose in odom.
+        assert (target_frame, source_frame) == ("odom", "base_link")
+        if WORLD.odom_path is None:
+            raise RuntimeError("frame odom does not exist")
+        x, y, yaw = WORLD.odom_path(time_ns / 1e9)
+        c, s = math.cos(yaw), math.sin(yaw)
+        ix, iy, iyaw = -(c * x + s * y), s * x - c * y, -yaw
+        return SimpleNamespace(
+            translation=SimpleNamespace(x=ix, y=iy, z=0.0),
+            rotation=SimpleNamespace(x=0.0, y=0.0, z=math.sin(iyaw / 2), w=math.cos(iyaw / 2)),
+        )
+
+    def lookup_transform_latest(self, target_frame, source_frame, return_timestamp=False):
+        stamp = time.time_ns() - int(WORLD.tf_lag_s * 1e9)
+        return self._at(target_frame, source_frame, stamp), (stamp if return_timestamp else None)
+
+    def lookup_transform(self, target_frame, source_frame, time_ns):
+        return self._at(target_frame, source_frame, time_ns)
 
 
 class Map:
@@ -298,5 +346,24 @@ def cloud(points, pad=4):
         is_bigendian=False,
         is_dense=False,
         fields=fields,
+        data=data,
+    )
+
+
+def livox_cloud(points):
+    """A cloud laid out as G2-Genie's Livox Mid-360s send it: float32 x, y, z, uint8 reflectivity and tag,
+    float64 timestamp (22 bytes a point). ``points`` are (x, y, z, reflectivity, tag, timestamp)."""
+    step = 22
+    data = b"".join(struct.pack("<fffBBd", *p) for p in points)
+    layout = [("x", 0, 7), ("y", 4, 7), ("z", 8, 7), ("reflectivity", 12, 2), ("tag", 13, 2), ("timestamp", 14, 8)]
+    return SimpleNamespace(
+        timestamp_ns=1,
+        width=len(points),
+        height=1,
+        point_step=step,
+        row_step=step * len(points),
+        is_bigendian=False,
+        is_dense=False,
+        fields=[SimpleNamespace(name=n, offset=o, datatype=t, count=1) for n, o, t in layout],
         data=data,
     )

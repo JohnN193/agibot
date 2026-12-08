@@ -6,6 +6,7 @@ import math
 import os
 import random
 import struct
+import time
 import xml.etree.ElementTree as ET
 
 import fake_gdk
@@ -417,6 +418,95 @@ async def test_lidar_pcd(fake):
     assert struct.unpack("<8f", body) == (1, 2, 3, 9, 4, 5, 6, 7)
 
 
+def _pcd_xyz(data: bytes) -> list:
+    header, body = data.split(b"DATA binary\n")
+    k = len(header.split(b"FIELDS ")[1].split(b"\n")[0].split())
+    vals = struct.unpack(f"<{len(body) // 4}f", body)
+    return [tuple(round(v, 4) for v in vals[i : i + 3]) for i in range(0, len(vals), k)]
+
+
+async def test_lidar_crop_keeps_the_callers_height_band_and_range(fake):
+    # Mounted 0.3 m up and level: heights are the lidar's z plus 0.3.
+    fake.cloud = fake_gdk.cloud([(1, 0, 0, 1), (1, 0, 2, 1), (1, 0, -0.25, 1), (12, 0, 0, 1), (0.2, 0, 0, 1)])
+    lid = make(lidar.G2Lidar, lidar="front")
+    crop = {"z_min": 0.15, "z_max": 2.0, "min_range": 0.5, "max_range": 10.0, "mount": {"z": 0.3}}
+    data, mime = await lid.get_point_cloud(extra={"crop": crop})
+    assert mime == CameraMimeType.PCD
+    # Floor (0.05 m), above 2 m (2.3 m), past 10 m and inside 0.5 m are dropped; the rest come back unmoved.
+    assert _pcd_xyz(data) == [(1.0, 0.0, 0.0)]
+    whole, _ = await lid.get_point_cloud()
+    assert len(_pcd_xyz(whole)) == 5
+    unrelated, _ = await lid.get_point_cloud(extra={"something_else": 1})
+    assert len(_pcd_xyz(unrelated)) == 5
+
+
+async def test_lidar_crop_turns_points_as_nav_stack_mounts_do(fake):
+    # Rz(theta) @ Ry(pitch) @ Rx(roll), then the offset; positive pitch tilts the lidar's +x down.
+    # Pitched 90 degrees, the lidar's +x points at the floor and its +z points forward.
+    fake.cloud = fake_gdk.cloud([(1, 0, 0, 1), (0, 0, 2, 1)])
+    lid = make(lidar.G2Lidar, lidar="front")
+    down = {"z_min": 0.15, "z_max": 2.0, "mount": {"z": 0.3, "pitch": math.pi / 2}}
+    data, _ = await lid.get_point_cloud(extra={"crop": down})
+    assert _pcd_xyz(data) == [(0.0, 0.0, 2.0)]  # 2 m ahead at 0.3 m; the other is 0.7 m under the floor
+
+    # Turned around and 1 m forward of the base: 2 m ahead of the lidar is 1 m behind the base.
+    fake.cloud = fake_gdk.cloud([(2, 0, 0, 1), (3, 0, 0, 1)])
+    back = {"max_range": 1.5, "mount": {"x": 1.0, "theta": math.pi}}
+    data, _ = await lid.get_point_cloud(extra={"crop": back})
+    assert _pcd_xyz(data) == [(2.0, 0.0, 0.0)]
+
+    # Rolled 90 degrees: the lidar's +y points up.
+    fake.cloud = fake_gdk.cloud([(0, 1, 0, 1), (0, -1, 0, 1)])
+    up = {"z_min": 0.5, "mount": {"roll": math.pi / 2}}
+    data, _ = await lid.get_point_cloud(extra={"crop": up})
+    assert _pcd_xyz(data) == [(0.0, 1.0, 0.0)]
+
+
+async def test_lidar_crop_drops_the_robot_itself(fake):
+    # A 0.6 x 0.4 m robot: its own arm 0.2 m ahead and 0.15 m left is inside; a wall 1 m ahead is not.
+    fake.cloud = fake_gdk.cloud([(0.2, 0.15, 0.5, 1), (1.0, 0.0, 0.5, 1), (0.2, 0.25, 0.5, 1)])
+    lid = make(lidar.G2Lidar, lidar="front")
+    box = {"footprint": {"length": 0.6, "width": 0.4}}
+    data, _ = await lid.get_point_cloud(extra={"crop": box})
+    assert _pcd_xyz(data) == [(1.0, 0.0, 0.5), (0.2, 0.25, 0.5)]
+    disk = {"footprint": {"radius": 0.3}}
+    data, _ = await lid.get_point_cloud(extra={"crop": disk})
+    assert _pcd_xyz(data) == [(1.0, 0.0, 0.5), (0.2, 0.25, 0.5)]
+
+
+@pytest.mark.parametrize(
+    "crop, message",
+    [
+        ("0.15", "must be an object"),
+        ({"z_min": "low"}, "z_min must be a number"),
+        ({"z_min": 2.0, "z_max": 0.15}, "is above z_max"),
+        ({"max_range": 0}, "max_range > 0"),
+        ({"mount": [0, 0, 0.3]}, "mount must be an object"),
+        ({"mount": {"pitch": "down"}}, "mount.pitch must be a number"),
+        ({"footprint": 0.6}, "footprint must be an object"),
+        ({"footprint": {"length": -1}}, "must not be negative"),
+    ],
+)
+async def test_lidar_crop_says_what_is_wrong(fake, crop, message):
+    fake.cloud = fake_gdk.cloud([(1, 0, 0, 1)])
+    lid = make(lidar.G2Lidar, lidar="front")
+    with pytest.raises(ValueError, match=message):
+        await lid.get_point_cloud(extra={"crop": crop})
+
+
+async def test_lidar_info_reports_the_sweep_time_and_noise_tags(fake):
+    t0 = 1_796_745_006_300_000_000.0
+    pts = [(1, 0, 0, 10, 0, t0), (2, 0, 0, 10, 0, t0 + 40e6), (3, 0, 0, 10, 1, t0 + 99e6), (4, 0, 0, 10, 16, t0 + 50e6)]
+    fake.cloud = fake_gdk.livox_cloud(pts)
+    lid = make(lidar.G2Lidar, lidar="front")
+    info = await lid.do_command({"command": "info"})
+    assert info["fields"] == ["x", "y", "z", "reflectivity", "tag", "timestamp"]
+    assert info["point_time_span"] == pytest.approx(99e6)
+    assert info["tag_counts"] == {"0": 2, "1": 1, "16": 1}
+    data, _ = await lid.get_point_cloud(extra={"crop": {"max_range": 2.5}})
+    assert _pcd_xyz(data) == [(1.0, 0.0, 0.0), (2.0, 0.0, 0.0)]
+
+
 async def test_lidar_unknown_command_says_not_implemented(fake):
     # nav-stack's SLAM asks for get_laser_scan and switches to point clouds only when the error says so.
     lid = make(lidar.G2Lidar, lidar="front")
@@ -464,8 +554,9 @@ def _odom(x=0.0, y=0.0, yaw=0.0):
     q = N(x=0.0, y=0.0, z=math.sin(yaw / 2), w=math.cos(yaw / 2))
     return N(
         pose=N(pose=N(position=N(x=x, y=y, z=0.0), orientation=q)),
-        twist=N(twist=N(linear=N(x=0.5, y=0.0, z=0.0), angular=N(x=0.0, y=0.0, z=0.1))),
+        twist=N(twist=N(linear=N(x=0.5, y=0.2, z=0.0), angular=N(x=0.0, y=0.0, z=0.1))),
         is_stationary=False,
+        is_sliping=True,
         loc_confidence=90,
     )
 
@@ -475,22 +566,209 @@ async def test_movement_sensor(fake):
     s = make(movement_sensor.G2MovementSensor, odometry=True)
     o = await s.get_orientation()
     assert (o.o_z, o.theta) == pytest.approx((1.0, 45.0))
-    assert (await s.get_linear_velocity()).x == 0.5
+    # The odometry's x forward, y left becomes Viam's y forward, x right.
+    v = await s.get_linear_velocity()
+    assert (v.x, v.y, v.z) == pytest.approx((-0.2, 0.5, 0.0))
     assert (await s.get_angular_velocity()).z == pytest.approx(math.degrees(1.0))
     r = await s.get_readings()
     assert r["position_meters"] == {"x": 1.0, "y": 2.0, "z": 0.0}
+    assert r["linear_velocity"].y == pytest.approx(0.5)
     assert r["loc_confidence"] == 90
+    assert r["is_slipping"] is True
 
 
 async def test_movement_sensor_without_slam(fake):
+    # The default without AgiBot's SLAM or an odom frame: the base's commanded velocity and
+    # the IMU's turn rate, and no heading.
     fake.odom = _odom(1.0, 2.0, 0.0)
     s = make(movement_sensor.G2MovementSensor)
     props = await s.get_properties()
-    assert not props.orientation_supported and not props.linear_velocity_supported
-    with pytest.raises(NotImplementedError):
+    assert props.orientation_supported and props.linear_velocity_supported
+    with pytest.raises(RuntimeError, match="odom frame"):
         await s.get_orientation()
     r = await s.get_readings()
-    assert "position_meters" not in r and "angular_velocity" in r
+    assert "position_meters" not in r and "orientation" not in r
+    assert r["linear_velocity"].y == 0.0
+    assert r["linear_velocity_source"] == "commanded"
+    assert r["angular_velocity"].z == pytest.approx(math.degrees(1.0))
+    assert r["angular_velocity_source"] == "imu"
+
+
+def _straight(forward, left, yaw):
+    """An odom path: driving at a fixed heading with a robot-frame velocity."""
+    vx = forward * math.cos(yaw) - left * math.sin(yaw)
+    vy = forward * math.sin(yaw) + left * math.cos(yaw)
+    return lambda t: (1.0 + vx * t, 2.0 + vy * t, yaw)
+
+
+async def test_movement_sensor_tf_odometry(fake):
+    # Facing odom's +y, driving 0.3 m/s forward and 0.1 m/s to the left: Viam's convention
+    # has forward on y and right on x, whichever way the robot faces in odom.
+    fake.odom_path = _straight(0.3, 0.1, math.radians(90))
+    base._record_twist(0.05, 0.0, 0.0)  # Ignored: the odometry is measured.
+    s = make(movement_sensor.G2MovementSensor)
+    v = await s.get_linear_velocity()
+    assert (v.x, v.y, v.z) == pytest.approx((-0.1, 0.3, 0.0), abs=1e-6)
+    r = await s.get_readings()
+    assert r["linear_velocity_source"] == "tf" and r["angular_velocity_source"] == "tf"
+    assert r["linear_velocity"].y == pytest.approx(0.3, abs=1e-6)
+    # Not turning, though the fake IMU reads 1 rad/s: the turn rate is the odometry's too.
+    assert r["angular_velocity"].z == pytest.approx(0.0, abs=1e-6)
+    # The heading is the odometry's, counterclockwise, as a rotation about z.
+    o = await s.get_orientation()
+    assert (o.o_x, o.o_y, o.o_z, o.theta) == pytest.approx((0.0, 0.0, 1.0, 90.0))
+    # It stays out of the readings: nav-stack would take its degrees for radians.
+    assert "orientation" not in r
+    # Spinning in place: no linear velocity, and the turn rate.
+    fake.odom_path = lambda t: (1.0, 2.0, 0.5 * t)
+    v = await s.get_linear_velocity()
+    assert (v.x, v.y) == pytest.approx((0.0, 0.0), abs=1e-6)
+    w = await s.get_angular_velocity()
+    assert (w.x, w.y, w.z) == pytest.approx((0.0, 0.0, math.degrees(0.5)), abs=1e-3)
+    odom = await s.do_command({"command": "tf_odom"})
+    assert odom["yaw_rate_deg_per_sec"] == pytest.approx(math.degrees(0.5), abs=1e-3)
+    assert odom["x_m"] == pytest.approx(1.0) and odom["age_s"] < 1.0
+
+
+def test_robot_in_odom_inverts_the_stored_transform():
+    from types import SimpleNamespace as N
+
+    def transform(x, y, yaw_deg):
+        h = math.radians(yaw_deg) / 2
+        return N(translation=N(x=x, y=y, z=0.0), rotation=N(x=0.0, y=0.0, z=math.sin(h), w=math.cos(h)))
+
+    # G2-Genie after a 9.8 deg counterclockwise turn in place: the stored transform read -9.8 deg.
+    x, y, yaw = movement_sensor._robot_in_odom(transform(0.0, 0.0, -9.8))
+    assert (x, y, math.degrees(yaw)) == pytest.approx((0.0, 0.0, 9.8))
+    # At (1, 2) facing odom's +y: odom's origin is 2 m behind the robot and 1 m to its left.
+    x, y, yaw = movement_sensor._robot_in_odom(transform(-2.0, 1.0, -90.0))
+    assert (x, y, math.degrees(yaw)) == pytest.approx((1.0, 2.0, 90.0))
+
+
+async def test_movement_sensor_tf_odometry_falls_back(fake):
+    base._record_twist(0.25, 0.0, 0.0)
+    s = make(movement_sensor.G2MovementSensor)
+
+    async def sources():
+        r = await s.get_readings()
+        return r["linear_velocity_source"], r["angular_velocity_source"]
+
+    # Missing, stale, or reset (a jump): the commanded velocity and the IMU's turn rate instead.
+    fake.odom_path = None
+    r = await s.get_readings()
+    assert r["linear_velocity_source"] == "commanded" and r["linear_velocity"].y == pytest.approx(0.25)
+    assert r["angular_velocity_source"] == "imu" and r["angular_velocity"].z == pytest.approx(math.degrees(1.0))
+    fake.odom_path = _straight(0.3, 0.0, 0.0)
+    fake.tf_lag_s = 2.0
+    assert await sources() == ("commanded", "imu")
+    with pytest.raises(RuntimeError, match="odom frame"):
+        await s.get_orientation()
+    fake.tf_lag_s = 0.0
+    assert await sources() == ("tf", "tf")
+    start = time.time()
+    fake.odom_path = lambda t: (0.0, 0.0, 0.0) if t < start - 0.1 else (5.0, 0.0, 0.0)
+    assert await sources() == ("commanded", "imu")
+    with pytest.raises(RuntimeError, match="reset"):
+        await s.do_command({"command": "tf_odom"})
+    # A reset that only turns the heading.
+    fake.odom_path = lambda t: (0.0, 0.0, 0.0) if t < start - 0.1 else (0.0, 0.0, math.radians(60))
+    assert await sources() == ("commanded", "imu")
+    with pytest.raises(RuntimeError, match="deg/s"):
+        await s.do_command({"command": "tf_odom"})
+
+
+async def test_movement_sensor_chassis_imu_axes(fake):
+    # The chassis IMU is z-down: a counterclockwise turn and gravity both read positive up on z,
+    # as Viam expects. Every IMU reports g; the sensor gives m/s². Other IMUs keep their axes.
+    fake.odom_path = _straight(0.0, 0.0, 0.0)  # Ignored: angular_velocity is imu.
+    s = make(movement_sensor.G2MovementSensor, angular_velocity="imu")
+    assert (await s.get_angular_velocity()).z == pytest.approx(math.degrees(1.0))
+    a = await s.get_linear_acceleration()
+    assert (a.x, a.y, a.z) == pytest.approx((0.0, 0.0, movement_sensor.STANDARD_GRAVITY))
+    raw = await s.do_command({"command": "imu"})
+    assert raw["imu"]["angular_velocity"]["z"] == -1.0
+    front = make(movement_sensor.G2MovementSensor, imu="front", angular_velocity="imu")
+    assert (await front.get_angular_velocity()).z == pytest.approx(math.degrees(1.0))
+    assert (await front.get_linear_acceleration()).z == pytest.approx(movement_sensor.STANDARD_GRAVITY)
+    raw = await s.do_command({"command": "imu", "imu": "front"})
+    assert raw["imu"]["linear_acceleration"]["z"] == 1.0
+    # x and y: the IMU's forward x and right y become Viam's y and x.
+    assert movement_sensor._chassis_imu_to_viam(1.0, 2.0, 3.0) == (2.0, 1.0, -3.0)
+
+
+async def test_movement_sensor_imu_only(fake):
+    fake.odom_path = _straight(0.3, 0.0, 0.0)
+    s = make(movement_sensor.G2MovementSensor, linear_velocity="none", angular_velocity="imu")
+    assert not (await s.get_properties()).linear_velocity_supported
+    with pytest.raises(NotImplementedError, match="none"):
+        await s.get_linear_velocity()
+    r = await s.get_readings()
+    assert "linear_velocity" not in r and r["angular_velocity_source"] == "imu"
+    assert r["angular_velocity"].z == pytest.approx(math.degrees(1.0))
+
+
+async def test_movement_sensor_slam_odometry_wins(fake):
+    fake.odom = _odom()
+    fake.odom_path = _straight(0.3, 0.0, 0.0)
+    base._record_twist(0.4, 0.0, 0.0)
+    s = make(movement_sensor.G2MovementSensor, odometry=True)
+    assert (await s.get_linear_velocity()).y == pytest.approx(0.5)
+    assert "linear_velocity_source" not in await s.get_readings()
+
+
+async def test_movement_sensor_commanded_velocity(fake, monkeypatch):
+    from viam.components.base import Vector3
+
+    b = make(base.G2Base)
+    b.velocity_period_s = 0.01
+    fake.odom_path = _straight(0.5, 0.0, 0.0)  # Ignored: linear_velocity is commanded.
+    s = make(movement_sensor.G2MovementSensor, linear_velocity="commanded")
+    props = await s.get_properties()
+    assert props.linear_velocity_supported and props.angular_velocity_supported
+    assert props.orientation_supported and not props.position_supported
+    v = await s.get_linear_velocity()
+    assert (v.x, v.y, v.z) == (0.0, 0.0, 0.0)
+    # Viam's convention both ways: set_velocity 300 mm/s forward (y), 100 mm/s right (x)
+    # reads back as 0.3 m/s on y and 0.1 m/s on x.
+    await b.set_velocity(Vector3(x=100, y=300, z=0), Vector3(x=0, y=0, z=30))
+    await asyncio.sleep(0.03)
+    v = await s.get_linear_velocity()
+    assert (v.x, v.y, v.z) == pytest.approx((0.1, 0.3, 0.0))
+    r = await s.get_readings()
+    assert r["linear_velocity"].y == pytest.approx(0.3)
+    # Turn rate is still measured, by the odometry, not the commanded 30 deg/s.
+    assert r["angular_velocity"].z == pytest.approx(0.0, abs=1e-6)
+    assert r["angular_velocity_source"] == "tf"
+    await b.stop()
+    v = await s.get_linear_velocity()
+    assert (v.x, v.y) == (0.0, 0.0)
+    # A twist nobody has re-sent for a while is no longer driving the chassis.
+    base._record_twist(0.4, 0.0, 0.0)
+    assert (await s.get_linear_velocity()).y == pytest.approx(0.4)
+    monkeypatch.setattr(base, "_sent_at", base._sent_at - base.TWIST_MAX_AGE_S - 0.1)
+    assert (await s.get_linear_velocity()).y == 0.0
+
+
+async def test_movement_sensor_commanded_velocity_without_imu(fake, monkeypatch):
+    def no_imu(self, imu_type, timeout):
+        return None
+
+    monkeypatch.setattr(fake_gdk.Imu, "get_latest_imu", no_imu)
+    base._record_twist(0.25, 0.0, 0.0)
+    s = make(movement_sensor.G2MovementSensor, timeout_ms=1)
+    r = await s.get_readings()
+    assert r["linear_velocity"].y == pytest.approx(0.25)
+    assert "imu_error" in r
+
+
+def test_movement_sensor_config():
+    with pytest.raises(ValueError, match="leave out linear_velocity"):
+        movement_sensor.G2MovementSensor.validate_config(cfg(odometry=True, linear_velocity="tf"))
+    with pytest.raises(ValueError, match="linear_velocity must be one of"):
+        movement_sensor.G2MovementSensor.validate_config(cfg(linear_velocity="wheels"))
+    with pytest.raises(ValueError, match="angular_velocity must be one of"):
+        movement_sensor.G2MovementSensor.validate_config(cfg(angular_velocity="gyro"))
+    movement_sensor.G2MovementSensor.validate_config(cfg(odometry=True, angular_velocity="imu"))
 
 
 async def test_power_sensor(fake):
@@ -551,11 +829,59 @@ async def test_base_set_velocity_and_power(fake):
     await asyncio.sleep(0.05)
     assert len(fake.twists) == n
     assert not await b.is_moving()
-    # Every drive from rest asks for chassis control again (a nav task or stop may have taken it).
+    # A drive from rest keeps the control task that is still running...
     await b.set_velocity(Vector3(x=0, y=-200, z=0), Vector3(x=0, y=0, z=0))
     assert fake.twists[-1] == pytest.approx((-0.2, 0.0, 0.0))
-    assert fake.chassis_control == [base.DEFAULT_CONTROL_MODE] * 2
+    assert fake.chassis_control == [base.DEFAULT_CONTROL_MODE]
     await b.stop()
+    # ...and asks again once something else ended it.
+    fake.task["state"] = 7
+    await b.set_velocity(Vector3(x=0, y=200, z=0), Vector3(x=0, y=0, z=0))
+    assert fake.chassis_control == [base.DEFAULT_CONTROL_MODE] * 2
+    assert fake.twists[-1] == pytest.approx((0.2, 0.0, 0.0))
+    await b.stop()
+    assert fake.ignored_twists == []
+
+
+async def test_base_repeated_set_velocity_keeps_chassis_control(fake):
+    # nav-stack-ui re-sends set_velocity every 200 ms while a key is held.
+    from viam.components.base import Vector3
+
+    b = make(base.G2Base)
+    b.velocity_period_s = 0.005
+    for _ in range(3):
+        await b.set_velocity(Vector3(x=0, y=150, z=0), Vector3(x=0, y=0, z=0))
+        await asyncio.sleep(0.02)
+    assert fake.task["task_id"] == fake.control_task_id and fake.task["state"] == 2
+    assert fake.ignored_twists == []
+    await b.set_velocity(Vector3(x=0, y=0, z=0), Vector3(x=0, y=0, z=0))
+    assert fake.twists[-1] == (0.0, 0.0, 0.0)
+    assert not await b.is_moving()
+    await b.set_velocity(Vector3(x=0, y=150, z=0), Vector3(x=0, y=0, z=0))
+    assert fake.twists[-1] == pytest.approx((0.15, 0.0, 0.0))
+    await b.stop()
+    assert fake.twists[-1] == (0.0, 0.0, 0.0)
+    assert fake.ignored_twists == []
+
+
+async def test_base_stop_lands_after_slow_twist(fake, monkeypatch):
+    from viam.components.base import Vector3
+
+    orig = fake_gdk.Pnc.move_chassis
+
+    def slow_move_chassis(self, twist):
+        if twist.linear.x != 0:
+            time.sleep(0.05)
+        orig(self, twist)
+
+    monkeypatch.setattr(fake_gdk.Pnc, "move_chassis", slow_move_chassis)
+    b = make(base.G2Base)
+    b.velocity_period_s = 0.001
+    await b.set_velocity(Vector3(x=0, y=100, z=0), Vector3(x=0, y=0, z=0))
+    await asyncio.sleep(0.01)
+    await b.stop()
+    await asyncio.sleep(0.1)
+    assert fake.twists[-1] == (0.0, 0.0, 0.0)
 
 
 async def test_base_stop_cancels_navigation(fake):
