@@ -345,6 +345,13 @@ async def test_x2_ros_graph(x2ros):
     assert out["nodes"] == ["/fake"]
 
 
+async def test_x2_ros_stats(x2ros):
+    # the fake backend does not count, so this only checks the command is there
+    robot = make(x2.X2)
+    assert await robot.do_command({"command": "ros_stats"}) == {"read": {}}
+    assert await robot.do_command({"command": "ros_stats", "seconds": 0.01}) == {"read": {}, "rates": {}}
+
+
 # --- voice assistant ---
 
 

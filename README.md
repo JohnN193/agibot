@@ -141,8 +141,17 @@ instead of multicast, so a ROS node on PC2 can't see it unless it is a client of
 need it.
 
 The module makes one ROS node (`viam_agibot_x2`) and subscribes to each topic only when a component first
-needs it. AgiBot warns against starting many ROS nodes at once while the robot is standing or walking,
+needs it. No callback runs for a message: the ROS layer keeps the newest one of each topic and the module takes
+and unpacks it when a component asks. Running a callback for every message, with the IMU at 500 Hz and the
+lidar sending 800 kB clouds, kept the module busy enough that a call for one IMU reading took 50 ms. Set
+`"AIMDK_SUBSCRIPTIONS": "callback"` in the module's `env` to go back to a callback per message. The `x2`
+component's `ros_stats` command shows what has been read, and with `seconds` how fast each topic delivers. AgiBot warns against starting many ROS nodes at once while the robot is standing or walking,
 and against pulling raw camera streams across computers.
+
+The robot's DDS library prints a warning for every piece of a large message from a publisher it has not
+discovered, hundreds of lines a second on a running X2, and viam-server logs each line a module prints.
+The module therefore lets the first three lines of a kind through each minute and reports how many more
+it held back. Set `"AIMDK_STDOUT": "all"` in the module's `env` to see every line.
 
 ## Motion modes and safety
 
