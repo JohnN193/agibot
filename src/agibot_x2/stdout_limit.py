@@ -1,9 +1,8 @@
 """Keeps a native library from flooding the module's stdout with one repeated line.
 
 viam-server logs every line a module prints. The X2's DDS library prints a warning for each piece
-of a large message from a publisher it has not discovered, which on a robot was 250 lines a second
-of ``RTPS_MSG_IN ... received DATA_FRAG from unknown writer``. Writing those down kept rsyslogd,
-journald and viam-server busy for most of two cores, and pushed real lines out of the cloud logs.
+of a large message from a publisher it has not discovered, hundreds of lines a second on a running
+robot. Writing those down kept the machine's logging busy and pushed real lines out of the cloud logs.
 
 The library writes to file descriptor 1 from C++, so Python's logging can't filter it. We put a
 pipe in the way instead: everything written to stdout, by Python or by a library, goes through a

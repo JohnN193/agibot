@@ -95,8 +95,8 @@ class RclpyBackend:
         self._deserialize = deserialize_message
         # Subscriptions live on nodes that no executor spins, one beside each spun node. The
         # middleware keeps the newest message of each (history depth 1) and latest() takes it when
-        # a component asks. An executor that ran a callback for each message spent most of a core
-        # on the 500 Hz IMU alone and made every call to the module wait its turn behind it.
+        # a component asks. An executor that ran a callback for each message kept the interpreter
+        # busy enough that every call to the module waited its turn behind it.
         self._readers: list = []
         if self._on_demand:
             self._readers.append(rclpy.create_node(node_name + "_reader"))
