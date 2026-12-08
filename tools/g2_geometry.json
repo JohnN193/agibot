@@ -159,5 +159,16 @@
         ]
       }
     }
+  },
+  "joint_limits": {
+    "_comment": "The GDK also bounds wrist joints 6 and 7 together (COUPLED_BOUNDS in src/agibot_g2/arm.py), which Viam's planner can't express. Joint 7 is narrowed from +-1.5359 so every pose inside the per-joint limits passes that check even with joint 6 at its +-1.0123 limit, where the robot often rests.",
+    "idx27_arm_l_joint7": [
+      -0.72,
+      0.72
+    ],
+    "idx67_arm_r_joint7": [
+      -0.72,
+      0.72
+    ]
   }
 }

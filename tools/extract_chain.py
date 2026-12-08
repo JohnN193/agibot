@@ -13,7 +13,9 @@ fits, so the boxes are built from the chain itself: a link's box runs from its o
 of the next joint in the chain, with the "x" and "y" sizes SPEC.json gives for that link (or its
 "default"). A link can instead give an explicit "box" ({"size": [x, y, z], "xyz": [...], "rpy":
 [...]}, meters and radians, in the link frame) or "skip": true. The root link gets only an explicit
-box. Segments shorter than "min_length" get no box.
+box. Segments shorter than "min_length" get no box. SPEC.json's "joint_limits" maps a joint name to
+[lower, upper] to use instead of the source's, for robots whose controller is stricter than the
+description.
 """
 
 import json
@@ -99,7 +101,11 @@ def extract(src: str, root: str, tip: str, name: str, fixed: tuple = (), geometr
             ET.SubElement(j, "axis", xyz=axis.get("xyz") if axis is not None else "1 0 0")
             limit = joint.find("limit")
             if limit is not None:
-                ET.SubElement(j, "limit", {k: limit.get(k) for k in ("lower", "upper", "effort", "velocity") if limit.get(k) is not None})
+                attrs = {k: limit.get(k) for k in ("lower", "upper", "effort", "velocity") if limit.get(k) is not None}
+                override = (geometry or {}).get("joint_limits", {}).get(joint.get("name"))
+                if override is not None:
+                    attrs["lower"], attrs["upper"] = (f"{v:.6g}" for v in override)
+                ET.SubElement(j, "limit", attrs)
     ET.indent(out)
     note = f"; fixed: {', '.join(fixed)}" if fixed else ""
     note += "; boxes from the chain's links" if geometry is not None else ""

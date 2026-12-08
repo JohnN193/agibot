@@ -968,3 +968,26 @@ def test_fragment_head_frame_matches_urdf():
     assert [rel[0][3] * 1000, rel[1][3] * 1000, rel[2][3] * 1000] == pytest.approx([t["x"], t["y"], t["z"]], abs=0.01)
     ov = frame["orientation"]["value"]
     assert quat_to_ov(matrix_to_quat(rel)) == pytest.approx((ov["x"], ov["y"], ov["z"], ov["th"]), abs=1e-6)
+
+
+@pytest.mark.parametrize("urdf", ["g2_left_arm.urdf", "g2_right_arm.urdf"])
+def test_wrist_limits_fit_inside_the_gdk_coupled_bound(urdf):
+    # Viam's planner only knows per-joint limits, so every corner of the joint 6/7 box (plus the
+    # slack a target may be clamped from) must pass the GDK's coupled wrist check.
+    chain = Chain.load(urdf)
+    j6, j7 = chain.movable[5], chain.movable[6]
+    for q6 in (j6.lower, j6.upper):
+        for q7 in (j7.lower, j7.upper):
+            for a6, a7, b in arm._WRIST_BOUNDS:
+                assert a6 * q6 + a7 * q7 <= b, (urdf, q6, q7)
+
+
+async def test_arm_refuses_a_target_that_breaks_a_coupled_limit(fake):
+    # The wrist pose the planner picked for chess on G2-Genie, which the GDK refused.
+    a = make(arm.G2RightArm)
+    with pytest.raises(ValueError, match="coupled joint limit"):
+        a._check_coupled([0, 0, 0, 0, 0, 0.774942205874334, 1.0841493221382])
+    b = make(arm.G2Body)
+    with pytest.raises(ValueError, match="coupled joint limit"):
+        await b.move_to_joint_positions(JointPositions(values=[0, 0, 20, -24, 0]))
+    assert fake.joint_requests == []

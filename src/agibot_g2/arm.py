@@ -30,6 +30,42 @@ DEFAULT_SPEED_DEGS = 20.0
 DEFAULT_TOLERANCE_DEGS = 1.0
 # How far past a URDF limit a target may be before it is refused (then clamped to the limit).
 LIMIT_SLACK_RAD = math.radians(1.0)
+# Limits the GDK puts on groups of joints together, on top of each joint's own limits: every row
+# (a..., b) means sum(a_i * q_i) <= b over the named joints. A JointControlRequest that breaks one
+# is refused ("耦合约束违反", coupling constraint violated). Copied from the robot's
+# genie_robot_description/scripts/general_coupledbound/Result/default.yaml; the wrist rows are the
+# "rokaecrs700" set, which is what the GDK enforced on G2-Genie (Dec 2026), not that file's
+# uncommented 1.92 diamond.
+_WRIST_BOUNDS = (
+    (0.7409, 0.6716, 1.2430),
+    (-0.7403, -0.6723, 1.2427),
+    (0.5990, -0.8008, 1.3267),
+    (-0.7401, 0.6725, 1.2452),
+)
+COUPLED_BOUNDS = (
+    (("idx66_arm_r_joint6", "idx67_arm_r_joint7"), _WRIST_BOUNDS),
+    (("idx26_arm_l_joint6", "idx27_arm_l_joint7"), _WRIST_BOUNDS),
+    (
+        ("idx02_body_joint2", "idx03_body_joint3", "idx04_body_joint4"),
+        (
+            (0.0220, 0.4490, -0.8933, 0.47),
+            (0.0240, 0.4737, 0.8804, 0.4923),
+            (0.0073, -0.7246, 0.6892, 1.3822),
+            (0.0100, -0.7124, -0.7017, 1.3781),
+            (0.0031, 1.0000, 0.0080, 1.5073),
+            (0.9940, 0.1093, 0.0000, 2.4851),
+            (0.9685, 0.1293, 0.2127, 2.5318),
+            (0.9616, 0.1262, -0.2435, 2.5292),
+        ),
+    ),
+    (
+        ("idx01_body_joint1", "idx02_body_joint2", "idx03_body_joint3"),
+        (
+            (0.5559, 0.8232, 0.1156, 1.4981),
+            (-0.0421, 0.9991, -0.0006, 2.6859),
+        ),
+    ),
+)
 COMMAND_PERIOD_S = 0.2
 STALL_TIMEOUT_S = 3.0
 
@@ -144,7 +180,24 @@ class G2JointGroup(Arm, EasyResource, register=False):
                     )
                 value = min(max(value, joint.lower), joint.upper)
             out.append(float(value))
+        self._check_coupled(out)
         return out
+
+    def _check_coupled(self, targets_rad: Sequence[float]) -> None:
+        """Refuse targets the GDK would refuse for breaking a COUPLED_BOUNDS row, with a readable error."""
+        by_name = dict(zip(self.joint_names, targets_rad))
+        for names, rows in COUPLED_BOUNDS:
+            if not all(n in by_name for n in names):
+                continue
+            q = [by_name[n] for n in names]
+            for row in rows:
+                total = sum(a * v for a, v in zip(row[:-1], q))
+                if total > row[-1]:
+                    shown = ", ".join(f"{n}={math.degrees(v):.2f}°" for n, v in zip(names, q))
+                    raise ValueError(
+                        f"target {shown} breaks the GDK's coupled joint limit "
+                        f"({' + '.join(f'{a}*q{i}' for i, a in enumerate(row[:-1]))} = {total:.4f} > {row[-1]})"
+                    )
 
     def _request(self, targets_rad: Sequence[float], speeds_rad: Sequence[float]) -> Any:
         req = gdk.sdk().JointControlReq()

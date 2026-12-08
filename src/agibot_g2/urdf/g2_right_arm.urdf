@@ -106,7 +106,7 @@
     <child link="arm_r_link7" />
     <origin xyz="0 0 0" rpy="1.5707963267948966 0 1.5707963267948966" />
     <axis xyz="0 0 1" />
-    <limit lower="-1.5359" upper="1.5359" effort="18" velocity="3.35" />
+    <limit lower="-0.72" upper="0.72" effort="18" velocity="3.35" />
   </joint>
   <joint name="arm_r_end_joint" type="fixed">
     <parent link="arm_r_link7" />
