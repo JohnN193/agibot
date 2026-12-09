@@ -9,7 +9,7 @@ import asyncio
 import math
 import time
 import uuid
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence
+from typing import Any, AsyncIterator, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from typing_extensions import Self
 from viam.components.arm import Arm, JointPositions, KinematicsFileFormat, Pose
@@ -68,6 +68,31 @@ COUPLED_BOUNDS = (
 )
 COMMAND_PERIOD_S = 0.2
 STALL_TIMEOUT_S = 3.0
+# Streamed trajectories: how often a target is sent, how far ahead of "now" it is taken from the
+# trajectory, and how far the joints may be from where the trajectory says before the move fails.
+STREAM_PERIOD_S = 0.05
+STREAM_LOOKAHEAD_S = 0.1
+STREAM_MIN_SPEED_DEGS = 0.5
+STREAM_MAX_LAG_DEGS = 10.0
+STREAM_START_TOLERANCE_DEGS = 3.0
+
+
+def _interpolate(points: Sequence[Tuple[float, Sequence[float]]], t: float) -> List[float]:
+    """Joint positions at time t along timed points (held at the ends)."""
+    if t <= points[0][0]:
+        return list(points[0][1])
+    if t >= points[-1][0]:
+        return list(points[-1][1])
+    lo, hi = 0, len(points) - 1
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if points[mid][0] <= t:
+            lo = mid
+        else:
+            hi = mid
+    (t0, a), (t1, b) = points[lo], points[hi]
+    f = (t - t0) / (t1 - t0)
+    return [x + f * (y - x) for x, y in zip(a, b)]
 
 
 class G2JointGroup(Arm, EasyResource, register=False):
@@ -225,13 +250,14 @@ class G2JointGroup(Arm, EasyResource, register=False):
                 speed = options.max_vel_degs_per_sec
         return [math.radians(v) for v in (per_joint or [speed] * len(self.joint_names))]
 
-    async def _move_to(self, targets_rad: List[float], speeds_rad: List[float]) -> None:
+    async def _move_to(self, targets_rad: List[float], speeds_rad: List[float], *, new_move: bool = True) -> None:
         if self.read_only:
             raise PermissionError(f"{self.name} is read_only")
         if len(targets_rad) != len(self.joint_names):
             raise ValueError(f"expected {len(self.joint_names)} joint positions, got {len(targets_rad)}")
         targets_rad = self._check_limits(targets_rad)
-        self._move_id += 1
+        if new_move:
+            self._move_id += 1
         my_id = self._move_id
         tol = math.radians(self.tolerance_degs)
         self._moving = True
@@ -283,8 +309,136 @@ class G2JointGroup(Arm, EasyResource, register=False):
             for p in positions:
                 await self._move_to([math.radians(v) for v in p.values], speeds)
 
-    async def move_through_joint_positions_streamed(self, *args, **kwargs):
-        raise NotImplementedError("streamed trajectories are not supported; use move_through_joint_positions")
+    async def move_through_joint_positions_streamed(
+        self,
+        batches: AsyncIterator[List[Arm.TrajectoryPoint]],
+        *,
+        extra: Optional[Dict[str, Any]] = None,
+        timeout: Optional[float] = None,
+        **kwargs,
+    ) -> AsyncIterator[Arm.TrajectoryUpdate]:
+        """Follow a timed trajectory as its batches arrive.
+
+        Every STREAM_PERIOD_S this sends the GDK the trajectory's position STREAM_LOOKAHEAD_S ahead,
+        with each joint's speed set so it gets there on time, so the joints move together without
+        stopping at waypoints. When the stream has ended and its last point's time has passed, it
+        settles on the last point like move_to_joint_positions. One update is yielded per batch.
+        """
+        if self.read_only:
+            raise PermissionError(f"{self.name} is read_only")
+        n = len(self.joint_names)
+        points: List[Tuple[float, List[float]]] = []
+        events: asyncio.Queue = asyncio.Queue()
+        ended = asyncio.Event()
+        arrived = asyncio.Event()
+
+        async def read() -> None:
+            try:
+                async for batch in batches:
+                    for p in batch:
+                        if len(p.positions) != n:
+                            raise ValueError(f"expected {n} joint positions per point, got {len(p.positions)}")
+                        t = p.time.total_seconds()
+                        if points and t <= points[-1][0]:
+                            raise ValueError("trajectory point times must strictly increase")
+                        if not points and t != 0:
+                            raise ValueError("first trajectory point must have time zero")
+                        points.append((t, self._check_limits([math.radians(v) for v in p.positions])))
+                    arrived.set()
+                    await events.put(("ack", None))
+                ended.set()
+                arrived.set()
+            except Exception as e:  # noqa: BLE001 - handed to the caller below
+                await events.put(("error", e))
+
+        async with self._move_lock:
+            self._move_id += 1
+            my_id = self._move_id
+            self._moving = True
+            reader = asyncio.create_task(read())
+            follower = asyncio.create_task(self._follow(points, ended, arrived, my_id, events))
+            acked = False
+            ok = False
+            try:
+                while True:
+                    kind, err = await events.get()
+                    if kind == "ack":
+                        acked = True
+                        yield Arm.TrajectoryUpdate()
+                    elif kind == "error":
+                        raise err
+                    else:
+                        break
+                if not acked:
+                    yield Arm.TrajectoryUpdate()
+                ok = True
+            finally:
+                for task in (reader, follower):
+                    task.cancel()
+                await asyncio.gather(reader, follower, return_exceptions=True)
+                if my_id == self._move_id:
+                    self._moving = False
+                    if not ok:
+                        # Hold where the joints are rather than finishing the last command sent.
+                        try:
+                            await self._send(await self._positions_rad(), [0.0] * n)
+                        except Exception as e:  # noqa: BLE001
+                            LOGGER.warning("%s: could not hold after a failed streamed move: %s", self.name, e)
+
+    async def _follow(
+        self,
+        points: List[Tuple[float, List[float]]],
+        ended: asyncio.Event,
+        arrived: asyncio.Event,
+        my_id: int,
+        events: asyncio.Queue,
+    ) -> None:
+        try:
+            await arrived.wait()
+            if not points:
+                await events.put(("done", None))
+                return
+            current = await self._positions_rad()
+            off = max(abs(c - s) for c, s in zip(current, points[0][1]))
+            if off > math.radians(STREAM_START_TOLERANCE_DEGS):
+                raise ValueError(
+                    f"{self.name} is {math.degrees(off):.1f}° from the trajectory's first point; "
+                    f"it must start within {STREAM_START_TOLERANCE_DEGS}°"
+                )
+            start = time.monotonic()
+            floor = math.radians(STREAM_MIN_SPEED_DEGS)
+            while True:
+                if my_id != self._move_id:
+                    raise RuntimeError("move interrupted by stop or a newer move")
+                t = time.monotonic() - start
+                if ended.is_set() and t >= points[-1][0]:
+                    break
+                expected = _interpolate(points, t)
+                lag = max(abs(c - e) for c, e in zip(current, expected))
+                if lag > math.radians(STREAM_MAX_LAG_DEGS):
+                    raise RuntimeError(
+                        f"{self.name} fell {math.degrees(lag):.1f}° behind its trajectory; "
+                        "check the motion control mode and errors with the g2 component's status command"
+                    )
+                ahead = t + STREAM_LOOKAHEAD_S
+                target = _interpolate(points, ahead)
+                slope = _interpolate(points, ahead + 1e-3)
+                speeds = []
+                for c, g, s in zip(current, target, slope):
+                    want = abs(s - g) / 1e-3
+                    catch_up = abs(g - c) / STREAM_LOOKAHEAD_S
+                    speeds.append(max(floor, want, min(catch_up, max(2 * want, math.radians(self.speed_degs)))))
+                await self._send(target, speeds)
+                await asyncio.sleep(STREAM_PERIOD_S)
+                current = await self._positions_rad()
+            # Settle on the final point under the same move id, so stop() still reaches it.
+            if my_id != self._move_id:
+                raise RuntimeError("move interrupted by stop or a newer move")
+            await self._move_to(points[-1][1], [math.radians(self.speed_degs)] * len(self.joint_names), new_move=False)
+            self._moving = True  # until the generator finishes
+            await events.put(("done", None))
+        except Exception as e:  # noqa: BLE001 - handed to the caller
+            await events.put(("error", e))
 
     async def move_to_position(self, pose: Pose, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs):
         raise NotImplementedError(

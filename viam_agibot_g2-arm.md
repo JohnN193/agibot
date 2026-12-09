@@ -23,6 +23,14 @@ commands (see the `g2` component's `status`), or after `move_timeout_sec`.
 `move_through_joint_positions` does the same for each waypoint and honors `max_vel_degs_per_sec`
 and `max_vel_degs_per_sec_joints` in the move options. `stop` holds the current pose.
 
+`move_through_joint_positions_streamed` follows a timed trajectory (the motion service's plans, or
+any client's) as its batches arrive. Every 50 ms it sends the position the trajectory reaches 100 ms
+later, with each joint's speed set so all joints arrive together, so the joints don't stop at
+waypoints. The joints must start within 3° of the first point, and the move fails if they fall more
+than 10° behind the trajectory. After the last point's time it settles on the last point like
+`move_to_joint_positions`. `stop`, or a failure, holds the current pose. All four models (both
+arms, head and body) support it.
+
 `move_to_position` is not supported directly: use the motion service, which plans with these
 models' kinematics and moves them joint by joint. The GDK's own `EndEffectorPoseControl` has no
 collision checking.

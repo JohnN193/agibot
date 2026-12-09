@@ -278,6 +278,80 @@ async def test_arm_moves_and_reads(fake):
     assert not await a.is_moving()
 
 
+def _points(*pts):
+    from datetime import timedelta
+
+    from viam.components.arm import Arm
+
+    return [Arm.TrajectoryPoint(time=timedelta(seconds=t), positions=list(p)) for t, p in pts]
+
+
+async def _batches(*batches, gap=0.0):
+    for b in batches:
+        yield b
+        await asyncio.sleep(gap)
+
+
+async def test_arm_streamed_follows_timed_points(fake):
+    a = make(arm.G2Head)
+    stream = _batches(
+        _points((0, [0, 0, 0]), (0.2, [10, 0, 5])),
+        _points((0.4, [20, 0, 10])),
+        gap=0.05,
+    )
+    updates = [u async for u in a.move_through_joint_positions_streamed(stream)]
+    assert len(updates) == 2
+    assert (await a.get_joint_positions()).values == pytest.approx([20, 0, 10], abs=1e-6)
+    sent = [math.degrees(r.joint_positions[0]) for r in fake.joint_requests]
+    # Many small steps on the way, never going backwards, rather than one jump per waypoint.
+    assert len(sent) >= 5
+    assert all(b >= a - 1e-9 for a, b in zip(sent, sent[1:]))
+    assert any(0 < v < 20 for v in sent)
+    # Joints are timed to arrive together: joint 2 moves at half joint 0's speed.
+    mid = next(r for r in fake.joint_requests if 0 < r.joint_positions[0] < math.radians(10))
+    assert mid.joint_velocities[2] == pytest.approx(mid.joint_velocities[0] / 2, rel=0.05)
+    assert mid.joint_velocities[0] == pytest.approx(math.radians(50), rel=0.05)
+    assert not await a.is_moving()
+
+
+async def test_arm_streamed_refuses_far_start_and_bad_points(fake):
+    a = make(arm.G2Head)
+    with pytest.raises(ValueError, match="first point"):
+        async for _ in a.move_through_joint_positions_streamed(_batches(_points((0, [10, 0, 0]), (1, [20, 0, 0])))):
+            pass
+    with pytest.raises(ValueError, match="strictly increase"):
+        async for _ in a.move_through_joint_positions_streamed(_batches(_points((0, [0, 0, 0]), (0, [1, 0, 0])))):
+            pass
+    with pytest.raises(ValueError, match="outside"):
+        async for _ in a.move_through_joint_positions_streamed(_batches(_points((0, [0, 0, 0]), (1, [0, 0, 80])))):
+            pass
+    assert not await a.is_moving()
+
+
+async def test_arm_streamed_stops(fake):
+    a = make(arm.G2Head)
+
+    async def run():
+        async for _ in a.move_through_joint_positions_streamed(_batches(_points((0, [0, 0, 0]), (5, [40, 0, 0])))):
+            pass
+
+    task = asyncio.create_task(run())
+    await asyncio.sleep(0.3)
+    assert await a.is_moving()
+    await a.stop()
+    with pytest.raises(RuntimeError, match="interrupted"):
+        await task
+    assert 0 < (await a.get_joint_positions()).values[0] < 10
+
+
+async def test_arm_streamed_fails_when_joint_lags(fake):
+    fake.stuck_joint = fake_gdk.HEAD[0]
+    a = make(arm.G2Head)
+    with pytest.raises(RuntimeError, match="behind"):
+        async for _ in a.move_through_joint_positions_streamed(_batches(_points((0, [0, 0, 0]), (0.5, [30, 0, 0])))):
+            pass
+
+
 @pytest.mark.parametrize("cls", [arm.G2LeftArm, arm.G2RightArm, arm.G2Head, arm.G2Body])
 async def test_3d_models_match_colliders(fake, cls):
     # Viam's viewer draws a link's model at its collider, so every model needs a box and every box a model.
