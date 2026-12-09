@@ -155,9 +155,10 @@
         "xyz": [
           0,
           0,
-          0.16
+          0.02
         ]
-      }
+      },
+      "_comment": "Anchor box near the floor: at z 0.16 it sat inside body_link1's box with body joint 1 near -44 deg (the upright start pose), so the planner refused that pose as a self-collision. meshes/base_link.glb carries a +0.14 m node offset to match."
     }
   },
   "joint_limits": {
