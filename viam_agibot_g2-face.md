@@ -38,7 +38,7 @@ Send one of these. Each one replaces what the face shows and loops until somethi
 Rendered videos are kept in the module's data directory (the newest five), so showing the same thing again starts
 right away. Text and images render in about a second and the answer comes once they play. Scrolling text and the
 logo move every frame, so they render at half size (mpv scales them up) in the background: the answer comes at once
-as `{"rendering": true, "kind": "...", "file": "..."}`, and the video plays when it's ready, usually within half a
-minute, unless something else was shown in the meantime. `{"status": true}` says what is still rendering.
+as `{"rendering": true, "kind": "...", "file": "..."}`, and the video plays when it's ready (on the speech box, about 20 seconds for the logo and 35 for a
+long sentence), unless something else was shown in the meantime. `{"status": true}` says what is still rendering.
 
 AgiBot's own software can replace the video, for example when it shows its own face at startup.
