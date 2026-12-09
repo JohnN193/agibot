@@ -33,10 +33,12 @@ Send one of these. Each one replaces what the face shows and loops until somethi
 | `{"file": "/path/on/speech/box.mp4"}` | A video already on the speech box. |
 | `{"logo": true}` | The Viam logo dancing, then scrolling. |
 | `{"reset": true}` | AgiBot's own face again (`/dev/shm/boot_video.mp4`). |
-| `{"status": true}` | What's playing now: `path`, `time_pos`, `duration`, `loop_file`. |
+| `{"status": true}` | What's playing now (`path`, `time_pos`, `duration`, `loop_file`), and `rendering`: what is still being rendered, if anything. |
 
 Rendered videos are kept in the module's data directory (the newest five), so showing the same thing again starts
-right away. Short text and images take under a second to render on the speech box. Scrolling text and the logo
-take longer, because every frame moves.
+right away. Text and images render in about a second and the answer comes once they play. Scrolling text and the
+logo move every frame, so they render at half size (mpv scales them up) in the background: the answer comes at once
+as `{"rendering": true, "kind": "...", "file": "..."}`, and the video plays when it's ready, usually within half a
+minute, unless something else was shown in the meantime. `{"status": true}` says what is still rendering.
 
 AgiBot's own software can replace the video, for example when it shows its own face at startup.

@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import io
 import json
@@ -135,7 +136,7 @@ async def test_video_is_saved_and_played(mpv, tmp_path):
 async def test_text_image_and_images_render(mpv):
     f = make_face(mpv)
     out = await f.do_command({"text": "Hello", "color": "yellow"})
-    assert out["kind"] == "still" and os.path.getsize(out["playing"]) > 0
+    assert out["kind"] == "text" and os.path.getsize(out["playing"]) > 0
     again = await f.do_command({"text": "Hello", "color": "yellow"})
     assert again["playing"] == out["playing"]  # cached
     out = await f.do_command({"image": "data:image/png;base64," + b64_image()})
@@ -145,3 +146,34 @@ async def test_text_image_and_images_render(mpv):
     assert mpv.props["path"] == out["playing"]
     with pytest.raises(ValueError):
         await f.do_command({"images": [b64_image(), "bm90IGFuIGltYWdl"]})
+
+
+@needs_ffmpeg
+async def test_long_text_scrolls_in_the_background(mpv, monkeypatch):
+    monkeypatch.setattr(face, "SCROLL_SPEED", 40000.0)  # few frames, so the test is quick
+    f = make_face(mpv)
+    out = await f.do_command({"text": "word " * 80})
+    assert out["rendering"] is True and out["kind"] == "scrolling text"
+    for _ in range(200):
+        if mpv.props["path"] == out["file"]:
+            break
+        await asyncio.sleep(0.05)
+    assert mpv.props["path"] == out["file"]
+    assert (await f.do_command({"status": True}))["rendering"] is None
+    # made already, so it plays at once
+    again = await f.do_command({"text": "word " * 80})
+    assert again["playing"] == out["file"]
+
+
+@needs_ffmpeg
+async def test_a_newer_show_wins_over_a_slow_render(mpv, monkeypatch):
+    monkeypatch.setattr(face, "SCROLL_SPEED", 40000.0)
+    f = make_face(mpv)
+    out = await f.do_command({"text": "other " * 80})
+    await f.do_command({"reset": True})
+    for _ in range(200):
+        if os.path.exists(out["file"]):
+            break
+        await asyncio.sleep(0.05)
+    await asyncio.sleep(0.2)
+    assert mpv.props["path"] == face.BOOT_VIDEO

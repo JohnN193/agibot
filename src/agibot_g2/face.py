@@ -21,7 +21,7 @@ import socket
 import subprocess
 import threading
 import time
-from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFont
@@ -42,6 +42,10 @@ MPV_SOCKET = os.environ.get("AGIBOT_FACE_MPV_SOCKET", "/tmp/mpv-socket")
 BOOT_VIDEO = "/dev/shm/boot_video.mp4"  # AgiBot's own face
 STILL_FPS = 5  # stills and slideshows don't move, so a low frame rate keeps rendering quick
 MOTION_FPS = 25
+# Moving videos are rendered at half size (mpv scales them to the screen): a quarter of the pixels to
+# draw and encode, which keeps the speech box's renders to seconds, not minutes.
+MOTION_SCALE = 0.5
+SCROLL_SPEED = 1000.0  # screen pixels per second
 KEEP_VIDEOS = 5  # rendered videos kept on disk, newest first
 
 BOLD_FONTS = [
@@ -55,6 +59,11 @@ CJK_FONTS = [
     "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
     "/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",
 ]
+
+
+def _size(scale: float) -> Tuple[int, int]:
+    """Frame size at a scale of the screen, rounded to even numbers as H.264 (yuv420p) needs."""
+    return int(WIDTH * scale) // 2 * 2, int(HEIGHT * scale) // 2 * 2
 
 
 def _video_dir() -> str:
@@ -177,20 +186,26 @@ def text_frame(path: Optional[str], size: int, lines: List[str], color, backgrou
     return img
 
 
-def text_strip(text: str, color, background, size: int = 560) -> Image.Image:
-    """One line of text on a strip as tall as the screen, for scrolling."""
+def text_strip(text: str, color, background, size: int = 560, scale: float = 1.0) -> Image.Image:
+    """One line of text on a strip as tall as the screen (times scale), for scrolling."""
     path = _font_path(text)
-    font = _font(path, size)
+    font = _font(path, int(size * scale))
+    width, height = _size(scale)
     line = " ".join(text.split())
     probe = ImageDraw.Draw(Image.new("RGB", (1, 1)))
     w = int(math.ceil(probe.textlength(line, font=font)))
-    img = Image.new("RGB", (w + WIDTH, HEIGHT), background)  # a screen of blank after the text
-    ImageDraw.Draw(img).text((0, HEIGHT / 2), line, font=font, fill=color, anchor="lm")
+    img = Image.new("RGB", (w + width, height), background)  # a screen of blank after the text
+    ImageDraw.Draw(img).text((0, height / 2), line, font=font, fill=color, anchor="lm")
     return img
 
 
-def scroll_frames(strip: Image.Image, speed: float, fps: int) -> Iterable[Any]:
-    """Frames that scroll the strip right to left, entering from the right edge, as a seamless loop."""
+def scroll_frames(strip: Image.Image, speed: float, fps: int, scale: float = 1.0) -> Iterable[Any]:
+    """Frames that scroll the strip right to left, entering from the right edge, as a seamless loop.
+
+    speed is in screen pixels per second; scale is the strip's size relative to the screen.
+    """
+    width = _size(scale)[0]
+    speed *= scale
     # The strip is text then one screen of blank, so wrapping it around joins up.
     period = strip.width
     n = max(1, round(period / speed * fps))
@@ -199,8 +214,8 @@ def scroll_frames(strip: Image.Image, speed: float, fps: int) -> Iterable[Any]:
     for k in range(n):
         x = int(round(k * period / n))
         # start with the text just off the right edge: offset by the blank screen
-        x = (x + period - WIDTH) % period
-        yield doubled[:, x : x + WIDTH]
+        x = (x + period - width) % period
+        yield doubled[:, x : x + width]
 
 
 # Viam logo (viewBox 0 0 294.07 57.16), one path per letter: V, M, I, A
@@ -247,21 +262,21 @@ def _parse_path(d: str) -> List[Tuple[float, float]]:
     return pts
 
 
-def logo_frames(dance: float = 5.0, scroll: float = 5.0, fps: int = MOTION_FPS) -> Iterable[Image.Image]:
+def logo_frames(dance: float = 5.0, scroll: float = 5.0, fps: int = MOTION_FPS, scale: float = 1.0) -> Iterable[Image.Image]:
     """The Viam logo: its letters dance, then it scrolls off to the left and back in from the right."""
     letters = [_parse_path(p) for p in LOGO_PATHS]
-    scale = 5.6
-    logo_h = 57.16 * scale
+    px_per_unit = 5.6  # logo units to screen pixels
+    logo_h = 57.16 * px_per_unit
     floor = (HEIGHT - logo_h) / 2 + 40 + logo_h
-    span = WIDTH + 294.07 * scale * 1.15 + 200
-    ss = 2  # supersampling, for smooth edges
+    span = WIDTH + 294.07 * px_per_unit * 1.15 + 200
+    ss = 2 * scale  # drawn at twice the output size, for smooth edges
 
     def ease(x: float) -> float:
         x = min(1.0, max(0.0, x))
         return x * x * (3 - 2 * x)
 
     def frame(t: float, amp: float, xoff: float) -> Image.Image:
-        img = Image.new("RGB", (WIDTH * ss, HEIGHT * ss), (0, 0, 0))
+        img = Image.new("RGB", (int(WIDTH * ss), int(HEIGHT * ss)), (0, 0, 0))
         dr = ImageDraw.Draw(img)
         beat = t * 2.0  # 120 bpm
         for rank, li in enumerate(LOGO_ORDER):
@@ -274,18 +289,18 @@ def logo_frames(dance: float = 5.0, scroll: float = 5.0, fps: int = MOTION_FPS) 
             sx = 1 + 0.10 * land - 0.03 * hop
             ang = amp * 0.08 * math.sin(beat * math.pi / 2 + rank * 1.3)
             ca, sa = math.cos(ang), math.sin(ang)
-            bx = xoff + WIDTH / 2 + (cx - 147.0) * scale * 1.15
+            bx = xoff + WIDTH / 2 + (cx - 147.0) * px_per_unit * 1.15
             lift = hop * 150
             poly = []
             for px, py in pts:
-                dx, dy = (px - cx) * scale * sx, (py - 57.16) * scale * sy
+                dx, dy = (px - cx) * px_per_unit * sx, (py - 57.16) * px_per_unit * sy
                 rx, ry = dx * ca - dy * sa, dx * sa + dy * ca
                 poly.append(((bx + rx) * ss, (floor + ry - lift) * ss))
-            sw = (max(xs) - min(xs)) * scale * (0.55 - 0.25 * hop)
+            sw = (max(xs) - min(xs)) * px_per_unit * (0.55 - 0.25 * hop)
             g = int(70 - 40 * hop)
             dr.ellipse([(bx - sw / 2) * ss, (floor + 28) * ss, (bx + sw / 2) * ss, (floor + 52) * ss], fill=(g, g, g))
             dr.polygon(poly, fill=(255, 255, 255))
-        return img.resize((WIDTH, HEIGHT), Image.LANCZOS)
+        return img.resize(_size(scale), Image.LANCZOS)
 
     for k in range(int((dance + scroll) * fps)):
         t = k / fps
@@ -301,14 +316,15 @@ def logo_frames(dance: float = 5.0, scroll: float = 5.0, fps: int = MOTION_FPS) 
 # ---------------------------------------------------------------- encoding and playback
 
 
-def encode(frames: Iterable[Any], fps: int, path: str) -> str:
+def encode(frames: Iterable[Any], fps: int, path: str, scale: float = 1.0) -> str:
     """Write the frames (Pillow images or HxWx3 uint8 arrays) to an H.264 mp4 that mpv plays."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg is not installed on this computer")
+    width, height = _size(scale)
     tmp = path + ".part.mp4"
     cmd = [
-        ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}",
+        ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}",
         "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "superfast", "-crf", "20",
         "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp,
     ]  # fmt: skip
@@ -317,8 +333,8 @@ def encode(frames: Iterable[Any], fps: int, path: str) -> str:
     try:
         for f in frames:
             if isinstance(f, Image.Image):
-                if f.size != (WIDTH, HEIGHT):
-                    f = f.resize((WIDTH, HEIGHT))
+                if f.size != (width, height):
+                    f = f.resize((width, height))
                 data = f.convert("RGB").tobytes()
             else:
                 data = np.ascontiguousarray(f, dtype=np.uint8).tobytes()
@@ -404,6 +420,9 @@ class G2Face(Generic, EasyResource):
         super().__init__(name)
         self.mpv = Mpv()
         self._render_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._generation = 0  # bumped by every show; a background render only plays if still current
+        self._rendering: Optional[str] = None  # what a background render is making, for status
 
     @classmethod
     def new(cls, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]) -> Self:
@@ -420,14 +439,18 @@ class G2Face(Generic, EasyResource):
 
     # Rendering -------------------------------------------------------
 
-    def _render(self, key: Dict[str, Any], fps: int, frames: Iterable[Image.Image]) -> str:
+    @staticmethod
+    def _path(key: Dict[str, Any]) -> str:
         digest = hashlib.sha1(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()[:16]
-        path = os.path.join(_video_dir(), f"face-{digest}.mp4")
+        return os.path.join(_video_dir(), f"face-{digest}.mp4")
+
+    def _render(self, key: Dict[str, Any], fps: int, frames: Iterable[Any], scale: float = 1.0) -> str:
+        path = self._path(key)
         with self._render_lock:
             if os.path.exists(path):
                 os.utime(path)
             else:
-                encode(frames, fps, path)
+                encode(frames, fps, path, scale)
             self._prune(keep=path)
         return path
 
@@ -446,29 +469,19 @@ class G2Face(Generic, EasyResource):
                 except OSError:
                     pass
 
-    def render_text(self, text: str, color, background, seconds: float) -> Tuple[str, str]:
-        laid = layout_text(text)
-        key = {"text": text, "color": color, "background": background}
-        if laid is not None:
-            path, size, lines = laid
-            frame = text_frame(path, size, lines, color, background)
-            return self._render({**key, "seconds": seconds}, STILL_FPS, hold(frame, seconds)), "still"
-        strip = text_strip(text, color, background)
-        return self._render(key, MOTION_FPS, scroll_frames(strip, speed=1000.0, fps=MOTION_FPS)), "scroll"
-
     def render_images(self, images: Sequence[Any], seconds: float, background) -> str:
         if not images:
             raise ValueError("images is empty")
         raw = [decode_bytes(img, f"images[{i}]") for i, img in enumerate(images)]
+        # Decode everything first so a bad image fails before rendering starts.
+        for i, r in enumerate(raw):
+            decode_image(r, f"images[{i}]")
         key = {"images": [hashlib.sha1(r).hexdigest() for r in raw], "seconds": seconds, "background": background}
 
         def frames() -> Iterable[Image.Image]:
             for i, r in enumerate(raw):
                 yield from hold(fit_image(decode_image(r, f"images[{i}]"), background), seconds)
 
-        # Decode everything first so a bad image fails before rendering starts.
-        for i, r in enumerate(raw):
-            decode_image(r, f"images[{i}]")
         return self._render(key, STILL_FPS, frames())
 
     def save_video(self, data: Any) -> str:
@@ -479,44 +492,99 @@ class G2Face(Generic, EasyResource):
         self._prune(keep=path)
         return path
 
-    # DoCommand -------------------------------------------------------
+    # Playback --------------------------------------------------------
 
-    def _show(self, cmd: Mapping[str, Any]) -> Dict[str, Any]:
-        background = parse_color(cmd.get("background"), (0, 0, 0))
-        seconds = float(cmd.get("seconds", cmd.get("seconds_per_image", 3)))
-        if seconds <= 0:
-            raise ValueError("seconds must be more than 0")
-        kind = ""
-        if "text" in cmd:
-            text = str(cmd["text"]).strip()
-            if not text:
-                raise ValueError("text is empty")
-            path, kind = self.render_text(text, parse_color(cmd.get("color"), (255, 255, 255)), background, 2.0)
-        elif "image" in cmd:
-            path, kind = self.render_images([cmd["image"]], 2.0, background), "image"
-        elif "images" in cmd:
-            images = cmd["images"]
-            if not isinstance(images, (list, tuple)):
-                raise ValueError("images must be a list of base64 images")
-            path, kind = self.render_images(list(images), seconds, background), "images"
-        elif "video" in cmd:
-            path, kind = self.save_video(cmd["video"]), "video"
-        elif "file" in cmd:
-            path, kind = str(cmd["file"]), "file"
-            if not os.path.isfile(path):
-                raise ValueError(f"no file {path} on the speech box")
-        elif cmd.get("logo"):
-            path = self._render({"logo": 1}, MOTION_FPS, logo_frames())
-            kind = "logo"
-        elif cmd.get("reset"):
-            path, kind = BOOT_VIDEO, "reset"
-        else:
-            raise ValueError("send one of text, image, images, video, file, logo or reset (or status)")
+    def _bump(self) -> int:
+        with self._state_lock:
+            self._generation += 1
+            return self._generation
+
+    def _play(self, path: str, kind: str) -> Dict[str, Any]:
+        self._bump()
         self.mpv.play(path)
         LOGGER.info("face screen now shows %s (%s)", path, kind)
         return {"playing": path, "kind": kind}
 
+    def _play_moving(self, key: Dict[str, Any], kind: str, frames: Callable[[], Iterable[Any]]) -> Dict[str, Any]:
+        """Moving videos take a while to render: play at once if already made, else render in the background."""
+        path = self._path(key)
+        if os.path.exists(path):
+            os.utime(path)
+            return self._play(path, kind)
+        gen = self._bump()
+        with self._state_lock:
+            self._rendering = kind
+
+        def work() -> None:
+            try:
+                self._render(key, MOTION_FPS, frames(), MOTION_SCALE)
+                with self._state_lock:
+                    current = gen == self._generation
+                if current:  # nothing else was shown meanwhile
+                    self.mpv.play(path)
+                    LOGGER.info("face screen now shows %s (%s)", path, kind)
+            except Exception as e:  # noqa: BLE001 - only the log can report it now
+                LOGGER.error("could not render the face screen's %s: %s", kind, e)
+            finally:
+                with self._state_lock:
+                    if gen == self._generation:
+                        self._rendering = None
+
+        threading.Thread(target=work, name=f"face-{kind}", daemon=True).start()
+        LOGGER.info("rendering the face screen's %s; it plays when done", kind)
+        return {"rendering": True, "kind": kind, "file": path}
+
+    # DoCommand -------------------------------------------------------
+
+    def _show(self, cmd: Mapping[str, Any]) -> Dict[str, Any]:
+        background = parse_color(cmd.get("background"), (0, 0, 0))
+        seconds = float(cmd.get("seconds_per_image", 3))
+        if seconds <= 0:
+            raise ValueError("seconds_per_image must be more than 0")
+        if "text" in cmd:
+            text = str(cmd["text"]).strip()
+            if not text:
+                raise ValueError("text is empty")
+            color = parse_color(cmd.get("color"), (255, 255, 255))
+            key = {"text": text, "color": color, "background": background}
+            laid = layout_text(text)
+            if laid is not None:
+                font, size, lines = laid
+                frame = text_frame(font, size, lines, color, background)
+                return self._play(self._render(key, STILL_FPS, hold(frame, 2.0)), "text")
+
+            def scrolling() -> Iterable[Any]:
+                strip = text_strip(text, color, background, scale=MOTION_SCALE)
+                return scroll_frames(strip, speed=SCROLL_SPEED, fps=MOTION_FPS, scale=MOTION_SCALE)
+
+            return self._play_moving({**key, "scroll": 1}, "scrolling text", scrolling)
+        if "image" in cmd:
+            return self._play(self.render_images([cmd["image"]], 2.0, background), "image")
+        if "images" in cmd:
+            images = cmd["images"]
+            if not isinstance(images, (list, tuple)):
+                raise ValueError("images must be a list of base64 images")
+            return self._play(self.render_images(list(images), seconds, background), "images")
+        if "video" in cmd:
+            return self._play(self.save_video(cmd["video"]), "video")
+        if "file" in cmd:
+            path = str(cmd["file"])
+            if not os.path.isfile(path):
+                raise ValueError(f"no file {path} on the speech box")
+            return self._play(path, "file")
+        if cmd.get("logo"):
+            return self._play_moving({"logo": 1}, "logo", lambda: logo_frames(scale=MOTION_SCALE))
+        if cmd.get("reset"):
+            return self._play(BOOT_VIDEO, "reset")
+        raise ValueError("send one of text, image, images, video, file, logo or reset (or status)")
+
+    def _status(self) -> Dict[str, Any]:
+        out = self.mpv.status()
+        with self._state_lock:
+            out["rendering"] = self._rendering
+        return out
+
     async def do_command(self, command: Mapping[str, ValueTypes], *, timeout: Optional[float] = None, **kwargs) -> Mapping[str, ValueTypes]:
         if command.get("status"):
-            return await asyncio.to_thread(self.mpv.status)
+            return await asyncio.to_thread(self._status)
         return await asyncio.to_thread(self._show, command)
