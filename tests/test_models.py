@@ -8,6 +8,7 @@ import random
 import struct
 import time
 import xml.etree.ElementTree as ET
+from types import SimpleNamespace
 
 import fake_gdk
 import numpy as np
@@ -475,6 +476,20 @@ async def test_camera_head_rgbd(fake):
     assert rgb == (10 << 16) | (20 << 8) | 30
     props = await c.get_properties()
     assert props.supports_pcd and props.intrinsic_parameters.focal_x_px == 100.0
+
+
+async def test_camera_retries_intrinsics_the_gdk_did_not_have_yet(fake, monkeypatch):
+    # Right after the GDK starts it can answer get_camera_intrinsic with nothing; the camera must ask
+    # again later instead of keeping that, or it has no point cloud until it is reconfigured.
+    fake.images[fake_gdk.CameraType.kHeadDepth] = fake_gdk.image(1, 1, struct.pack("<H", 1000), color_format="GRAY16", bit_depth=16)
+    real = fake_gdk.Camera.get_camera_intrinsic
+    monkeypatch.setattr(fake_gdk.Camera, "get_camera_intrinsic", lambda self, t: SimpleNamespace(intrinsic=[], distortion=[]))
+    c = make(camera.G2Camera, camera="head_depth", pcd_stride=1)
+    with pytest.raises(RuntimeError, match="no intrinsics"):
+        await c.get_point_cloud()
+    monkeypatch.setattr(fake_gdk.Camera, "get_camera_intrinsic", real)
+    _, mime = await c.get_point_cloud()
+    assert mime == CameraMimeType.PCD
 
 
 async def test_camera_rejects_unknown():

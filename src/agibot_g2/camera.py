@@ -258,7 +258,9 @@ class G2Camera(Camera, EasyResource):
         return img
 
     async def _k(self, stream: str) -> Optional[Tuple[float, float, float, float]]:
-        if stream not in self._intrinsics:
+        # Only good intrinsics are kept: right after the GDK starts it can answer with none, and
+        # caching that would leave the camera without a point cloud until it is reconfigured.
+        if self._intrinsics.get(stream) is None:
             try:
                 self._intrinsics[stream] = _intrinsics(await gdk.call("Camera", "get_camera_intrinsic", self._type(stream)))
             except Exception as e:  # noqa: BLE001 - intrinsics are best effort
