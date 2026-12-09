@@ -178,15 +178,24 @@ def _rotate(q: Tuple[float, float, float, float], v: Tuple[float, float, float])
     return (vx + 2 * (w * cx + ccx), vy + 2 * (w * cy + ccy), vz + 2 * (w * cz + ccz))
 
 
+# How close oz has to be to +/-1 before Viam switches to its near-pole meaning of theta. This
+# is orientationVectorPoleRadius in the RDK's spatialmath package, and about 0.81 degrees of tilt.
+_POLE_RADIUS = 1e-4
+
+
 def quat_to_ov(q: Tuple[float, float, float, float]) -> Tuple[float, float, float, float]:
     """Quaternion (w, x, y, z) to a Viam orientation vector (ox, oy, oz, theta in degrees).
 
     Viam builds an orientation vector's rotation as Rz(lon) * Ry(lat) * Rz(theta), where
     lat and lon are the polar and azimuth angles of (ox, oy, oz). This inverts that.
+
+    Within _POLE_RADIUS of straight up or straight down Viam measures theta as if lon were
+    zero, so theta there is the heading itself and does not swing with the direction of a
+    tiny tilt. The result matches what the RDK's QuatToOV returns.
     """
     ox, oy, oz = _rotate(q, (0.0, 0.0, 1.0))
     lat = math.acos(max(-1.0, min(1.0, oz)))
-    lon = math.atan2(oy, ox) if math.hypot(ox, oy) > 1e-9 else 0.0
+    lon = math.atan2(oy, ox)
     # Rz(theta) = Ry(-lat) * Rz(-lon) * R; theta is where it sends the x axis.
     x = _rotate(q, (1.0, 0.0, 0.0))
     cl, sl = math.cos(-lon), math.sin(-lon)
@@ -194,4 +203,8 @@ def quat_to_ov(q: Tuple[float, float, float, float]) -> Tuple[float, float, floa
     ca, sa = math.cos(-lat), math.sin(-lat)
     x = (ca * x[0] + sa * x[2], x[1], -sa * x[0] + ca * x[2])
     theta = math.atan2(x[1], x[0])
+    if 1.0 - abs(oz) <= _POLE_RADIUS:
+        # a reader inside the pole radius takes lon back out of theta, so we put it in here.
+        # lon is noise when the tilt is zero, but it cancels against the same noise in theta.
+        theta = math.remainder(theta + lon if oz > 0 else theta - lon, 2 * math.pi)
     return (ox, oy, oz, math.degrees(theta))
