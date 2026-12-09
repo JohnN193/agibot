@@ -93,9 +93,15 @@ PYTHON="${AGIBOT_PYTHON:-python3}"
 STAMP="$VENV/.requirements"
 if [ ! -x "$VENV/bin/python" ] || ! cmp -s requirements.txt "$STAMP"; then
     echo "creating virtualenv in $VENV" >&2
-    "$PYTHON" -m venv --system-site-packages "$VENV"
-    "$VENV/bin/pip" install -q --upgrade pip >&2
-    "$VENV/bin/pip" install -q -r requirements.txt >&2
+    # Some AgiBot computers (the G2's speech box) lack python3-venv's ensurepip. Their system
+    # pip still works from a venv made without pip, since the venv sees the system packages.
+    if ! "$PYTHON" -m venv --system-site-packages "$VENV" >&2; then
+        echo "making the virtualenv without pip; using the system pip" >&2
+        rm -rf "$VENV"
+        "$PYTHON" -m venv --system-site-packages --without-pip "$VENV"
+    fi
+    "$VENV/bin/python" -m pip install -q --upgrade pip >&2
+    "$VENV/bin/python" -m pip install -q -r requirements.txt >&2
     cp requirements.txt "$STAMP"
 fi
 

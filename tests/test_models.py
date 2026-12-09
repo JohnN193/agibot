@@ -19,7 +19,7 @@ from viam.proto.app.robot import ComponentConfig
 from viam.resource.registry import Registry
 from viam.utils import dict_to_struct
 
-from agibot_g2 import arm, base, camera, g2, gripper, kinematics, lidar, movement_sensor, power_sensor
+from agibot_g2 import arm, base, camera, face, g2, gripper, kinematics, lidar, movement_sensor, power_sensor
 from agibot_g2 import gdk as gdk_mod
 from agibot_g2.kinematics import Chain, matrix_to_quat, quat_to_ov
 from agibot_x2 import arm as x2_arm
@@ -45,6 +45,7 @@ ALL = [
     movement_sensor.G2MovementSensor,
     power_sensor.G2PowerSensor,
     base.G2Base,
+    face.G2Face,
     g2.G2,
     x2_arm.X2LeftArm,
     x2_arm.X2RightArm,

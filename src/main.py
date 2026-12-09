@@ -6,6 +6,7 @@ from viam.module.module import Module
 from agibot_g2.arm import G2Body, G2Head, G2LeftArm, G2RightArm  # noqa: F401
 from agibot_g2.base import G2Base  # noqa: F401
 from agibot_g2.camera import G2Camera  # noqa: F401
+from agibot_g2.face import G2Face  # noqa: F401
 from agibot_g2.g2 import G2  # noqa: F401
 from agibot_g2.gripper import G2LeftGripper, G2RightGripper  # noqa: F401
 from agibot_g2.lidar import G2Lidar  # noqa: F401

@@ -80,6 +80,12 @@
     },
     {
       "api": "rdk:component:generic",
+      "model": "viam:agibot:g2-face",
+      "markdown_link": "viam_agibot_g2-face.md",
+      "short_description": "Shows text, images or videos on the G2's face screen (runs on the speech box)"
+    },
+    {
+      "api": "rdk:component:generic",
       "model": "viam:agibot:x2",
       "markdown_link": "viam_agibot_x2.md",
       "short_description": "X2 status, motion modes, preset motions and joint states"

@@ -26,6 +26,7 @@ AimDK is ROS 2.
 - [`viam:agibot:g2-movementsensor`](viam_agibot_g2-movementsensor.md) - Heading and velocity from AgiBot's chassis odometry, plus IMU
 - [`viam:agibot:g2-power`](viam_agibot_g2-power.md) - Battery level, voltage, current and charging status
 - [`viam:agibot:g2-base`](viam_agibot_g2-base.md) - Chassis velocity control, plus moves and spins through GDK navigation
+- [`viam:agibot:g2-face`](viam_agibot_g2-face.md) - Shows text, images or a video on the face screen; runs on the G2's speech box, not the main computer
 
 ## Where it runs
 
