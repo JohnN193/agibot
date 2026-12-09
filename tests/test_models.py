@@ -312,6 +312,29 @@ async def test_arm_stop_at_rest_sends_nothing(fake):
     assert fake.joint_requests == []
 
 
+async def test_arms_moving_together_send_joint_requests_one_at_a_time(fake, monkeypatch):
+    # The arms share one GDK object; two joint_control_requests at once fail there with "Broken promise".
+    real = fake_gdk.Robot.joint_control_request
+    in_flight = 0
+
+    def request(self, req):
+        nonlocal in_flight
+        in_flight += 1
+        try:
+            if in_flight > 1:
+                raise RuntimeError("std::future_error: Broken promise")
+            time.sleep(0.05)
+            return real(self, req)
+        finally:
+            in_flight -= 1
+
+    monkeypatch.setattr(fake_gdk.Robot, "joint_control_request", request)
+    arms = [make(arm.G2LeftArm), make(arm.G2RightArm), make(arm.G2Head)]
+    targets = [[5, 0, 0, -5, 0, 0, 0], [5, 0, 0, -5, 0, 0, 0], [0, 0, 5]]
+    await asyncio.gather(*(m.move_to_joint_positions(JointPositions(values=t)) for m, t in zip(arms, targets)))
+    assert len(fake.joint_requests) >= 3
+
+
 async def test_arm_reports_stall(fake, monkeypatch):
     monkeypatch.setattr(arm, "STALL_TIMEOUT_S", 0.5)
     fake.stuck_joint = fake_gdk.HEAD[0]
