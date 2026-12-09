@@ -31,6 +31,12 @@ than 10° behind the trajectory. After the last point's time it settles on the l
 `move_to_joint_positions`. `stop`, or a failure, holds the current pose. All four models (both
 arms, head and body) support it.
 
+The kinematics are served both as the URDF and as a typed kinematic model
+(`src/agibot_g2/models/*.json`, made from the URDFs by `tools/urdf_to_model`). The typed model gives
+every joint `speed_degs_per_sec` as its maximum velocity and 60°/s² as its maximum acceleration,
+so planners that time a path (like the motion service when it streams) move at that speed. A custom
+`model_path` is served as a URDF only, without speed limits.
+
 `move_to_position` is not supported directly: use the motion service, which plans with these
 models' kinematics and moves them joint by joint. The GDK's own `EndEffectorPoseControl` has no
 collision checking.

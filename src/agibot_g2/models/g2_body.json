@@ -1,0 +1,236 @@
+{
+  "name": "g2_body",
+  "links": [
+    {
+      "id": "base_link",
+      "pose": {
+        "translation": {
+          "x": 102,
+          "z": 144
+        },
+        "eulerAngles": {}
+      },
+      "collision": [
+        {
+          "center": {
+            "z": 20,
+            "oZ": 1
+          },
+          "box": {
+            "dimsMm": {
+              "x": 20,
+              "y": 20,
+              "z": 20
+            }
+          },
+          "label": "base_link"
+        }
+      ]
+    },
+    {
+      "id": "body_link1",
+      "parent": "idx01_body_joint1",
+      "pose": {
+        "translation": {
+          "z": 360
+        },
+        "eulerAngles": {}
+      },
+      "collision": [
+        {
+          "center": {
+            "z": 180,
+            "oZ": 1
+          },
+          "box": {
+            "dimsMm": {
+              "x": 150,
+              "y": 210,
+              "z": 360
+            }
+          },
+          "label": "body_link1"
+        }
+      ]
+    },
+    {
+      "id": "body_link2",
+      "parent": "idx02_body_joint2",
+      "pose": {
+        "translation": {
+          "z": 380
+        },
+        "eulerAngles": {}
+      },
+      "collision": [
+        {
+          "center": {
+            "z": 190,
+            "oZ": 1
+          },
+          "box": {
+            "dimsMm": {
+              "x": 150,
+              "y": 200,
+              "z": 380
+            }
+          },
+          "label": "body_link2"
+        }
+      ]
+    },
+    {
+      "id": "body_link3",
+      "parent": "idx03_body_joint3",
+      "pose": {
+        "translation": {},
+        "eulerAngles": {}
+      },
+      "collision": [
+        {
+          "center": {
+            "oZ": 1
+          },
+          "box": {
+            "dimsMm": {
+              "x": 20,
+              "y": 20,
+              "z": 20
+            }
+          },
+          "label": "body_link3"
+        }
+      ]
+    },
+    {
+      "id": "body_link4",
+      "parent": "idx04_body_joint4",
+      "pose": {
+        "translation": {
+          "z": 149
+        },
+        "eulerAngles": {}
+      },
+      "collision": [
+        {
+          "center": {
+            "z": 74.5,
+            "oZ": 1
+          },
+          "box": {
+            "dimsMm": {
+              "x": 150,
+              "y": 200,
+              "z": 149
+            }
+          },
+          "label": "body_link4"
+        }
+      ]
+    },
+    {
+      "id": "body_link5",
+      "parent": "idx05_body_joint5",
+      "pose": {
+        "translation": {}
+      },
+      "collision": [
+        {
+          "center": {
+            "z": 154.25,
+            "oZ": 1
+          },
+          "box": {
+            "dimsMm": {
+              "x": 180,
+              "y": 260,
+              "z": 308.5
+            }
+          },
+          "label": "body_link5"
+        }
+      ]
+    },
+    {
+      "id": "arm_base_link",
+      "parent": "idx20_arm_base_joint",
+      "pose": {
+        "translation": {}
+      }
+    },
+    {
+      "id": "idx20_arm_base_joint",
+      "parent": "body_link5",
+      "pose": {
+        "translation": {
+          "z": 308.5
+        },
+        "eulerAngles": {
+          "roll": -90
+        }
+      }
+    }
+  ],
+  "joints": [
+    {
+      "id": "idx01_body_joint1",
+      "parent": "base_link",
+      "type": "JOINT_TYPE_REVOLUTE",
+      "axis": {
+        "y": 1
+      },
+      "limits": {
+        "min": -62.005492589057695,
+        "max": 0.005729577951308233
+      }
+    },
+    {
+      "id": "idx02_body_joint2",
+      "parent": "body_link1",
+      "type": "JOINT_TYPE_REVOLUTE",
+      "axis": {
+        "y": 1
+      },
+      "limits": {
+        "min": -0.005729577951308233,
+        "max": 152.0057030482074
+      }
+    },
+    {
+      "id": "idx03_body_joint3",
+      "parent": "body_link2",
+      "type": "JOINT_TYPE_REVOLUTE",
+      "axis": {
+        "y": 1
+      },
+      "limits": {
+        "min": -109.26305153144799,
+        "max": 59.53031491409253
+      }
+    },
+    {
+      "id": "idx04_body_joint4",
+      "parent": "body_link3",
+      "type": "JOINT_TYPE_REVOLUTE",
+      "axis": {
+        "x": 1
+      },
+      "limits": {
+        "min": -25.00387817950913,
+        "max": 25.00387817950913
+      }
+    },
+    {
+      "id": "idx05_body_joint5",
+      "parent": "body_link4",
+      "type": "JOINT_TYPE_REVOLUTE",
+      "axis": {
+        "z": 1
+      },
+      "limits": {
+        "min": -174.50002608504352,
+        "max": 174.50002608504352
+      }
+    }
+  ]
+}

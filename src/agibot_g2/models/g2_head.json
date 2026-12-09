@@ -1,0 +1,129 @@
+{
+  "name": "g2_head",
+  "links": [
+    {
+      "id": "body_link5",
+      "pose": {
+        "translation": {
+          "x": -13,
+          "z": 496
+        },
+        "eulerAngles": {}
+      }
+    },
+    {
+      "id": "head_link1",
+      "parent": "idx11_head_joint1",
+      "pose": {
+        "translation": {
+          "x": 33.349999999999994,
+          "z": 70
+        },
+        "eulerAngles": {}
+      },
+      "collision": [
+        {
+          "center": {
+            "z": -50,
+            "oZ": 1
+          },
+          "box": {
+            "dimsMm": {
+              "x": 80,
+              "y": 80,
+              "z": 240
+            }
+          },
+          "label": "head_link1"
+        }
+      ]
+    },
+    {
+      "id": "head_link2",
+      "parent": "idx12_head_joint2",
+      "pose": {
+        "translation": {
+          "x": -30.349999999999998
+        },
+        "eulerAngles": {}
+      },
+      "collision": [
+        {
+          "center": {
+            "oZ": 1
+          },
+          "box": {
+            "dimsMm": {
+              "x": 20,
+              "y": 20,
+              "z": 20
+            }
+          },
+          "label": "head_link2"
+        }
+      ]
+    },
+    {
+      "id": "head_link3",
+      "parent": "idx13_head_joint3",
+      "pose": {
+        "translation": {}
+      },
+      "collision": [
+        {
+          "center": {
+            "x": 12,
+            "z": 37,
+            "oZ": 1
+          },
+          "box": {
+            "dimsMm": {
+              "x": 190,
+              "y": 150,
+              "z": 180
+            }
+          },
+          "label": "head_link3"
+        }
+      ]
+    }
+  ],
+  "joints": [
+    {
+      "id": "idx11_head_joint1",
+      "parent": "body_link5",
+      "type": "JOINT_TYPE_REVOLUTE",
+      "axis": {
+        "z": 1
+      },
+      "limits": {
+        "min": -44.748003799717296,
+        "max": 44.748003799717296
+      }
+    },
+    {
+      "id": "idx12_head_joint2",
+      "parent": "head_link1",
+      "type": "JOINT_TYPE_REVOLUTE",
+      "axis": {
+        "x": 1
+      },
+      "limits": {
+        "min": -8.651662706475431,
+        "max": 8.651662706475431
+      }
+    },
+    {
+      "id": "idx13_head_joint3",
+      "parent": "head_link2",
+      "type": "JOINT_TYPE_REVOLUTE",
+      "axis": {
+        "y": 1
+      },
+      "limits": {
+        "min": -1.0370536091867901,
+        "max": 29.971422263293363
+      }
+    }
+  ]
+}

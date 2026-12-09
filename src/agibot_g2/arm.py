@@ -7,15 +7,18 @@ Genie Sim G2 URDF, split into one chain per model.
 
 import asyncio
 import math
+import os
 import time
 import uuid
 from typing import Any, AsyncIterator, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from google.protobuf import json_format
 from typing_extensions import Self
 from viam.components.arm import Arm, JointPositions, KinematicsFileFormat, Pose
+from viam.errors import NotSupportedError
 from viam.logging import getLogger
 from viam.proto.app.robot import ComponentConfig
-from viam.proto.common import Mesh, ResourceName
+from viam.proto.common import KinematicModel, Mesh, ResourceName
 from viam.proto.component.arm import MoveOptions
 from viam.resource.base import ResourceBase
 from viam.resource.easy_resource import EasyResource
@@ -27,6 +30,12 @@ from .kinematics import GLB_CONTENT_TYPE, Chain, matrix_to_quat, quat_to_ov
 LOGGER = getLogger(__name__)
 
 DEFAULT_SPEED_DEGS = 20.0
+# The joint acceleration limit the kinematic model gives planners that time a path, such as the
+# motion service when it streams a trajectory.
+MAX_ACCEL_DEGS_PER_SEC2 = 60.0
+# Typed kinematic models (viam KinematicModel JSON), one per URDF in urdf/, made by
+# tools/urdf_to_model. They carry the joint speed limits, which a URDF can't.
+MODELS_DIR = os.path.join(os.path.dirname(__file__), "models")
 DEFAULT_TOLERANCE_DEGS = 1.0
 # How far past a URDF limit a target may be before it is refused (then clamped to the limit).
 LIMIT_SLACK_RAD = math.radians(1.0)
@@ -107,6 +116,8 @@ class G2JointGroup(Arm, EasyResource, register=False):
         self.chain = Chain.load(self.KINEMATICS)
         self.joint_names: List[str] = self.chain.joint_names
         self._models: Optional[Dict[str, Mesh]] = None
+        self._kinematic_model: Optional[KinematicModel] = None
+        self._model_path: Optional[str] = None
         self.speed_degs = DEFAULT_SPEED_DEGS
         self.tolerance_degs = DEFAULT_TOLERANCE_DEGS
         self.move_timeout_s = 30.0
@@ -135,8 +146,10 @@ class G2JointGroup(Arm, EasyResource, register=False):
 
     def reconfigure(self, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]):
         attrs = struct_to_dict(config.attributes)
-        self.chain = Chain.load(attrs.get("model_path") or self.KINEMATICS)
+        self._model_path = attrs.get("model_path") or None
+        self.chain = Chain.load(self._model_path or self.KINEMATICS)
         self._models = None
+        self._kinematic_model = None
         self.joint_names = [str(n) for n in attrs.get("joint_names") or self.chain.joint_names]
         if len(self.joint_names) != len(self.chain.movable):
             raise ValueError(f"joint_names has {len(self.joint_names)} joints; the kinematics have {len(self.chain.movable)}")
@@ -169,6 +182,30 @@ class G2JointGroup(Arm, EasyResource, register=False):
 
     async def get_kinematics(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs):
         return (KinematicsFileFormat.KINEMATICS_FILE_FORMAT_URDF, self.chain.urdf)
+
+    async def get_kinematic_model(
+        self,
+        *,
+        include_collision_meshes: bool = False,
+        include_visual_meshes: bool = False,
+        extra: Optional[Dict[str, Any]] = None,
+        timeout: Optional[float] = None,
+        **kwargs,
+    ) -> KinematicModel:
+        """The chain as a typed model, with every joint limited to speed_degs_per_sec and MAX_ACCEL_DEGS_PER_SEC2."""
+        if self._model_path:
+            # A custom URDF has no typed model beside it; clients read the URDF from get_kinematics.
+            raise NotSupportedError("a custom model_path is served only as a URDF")
+        if self._kinematic_model is None:
+            name = os.path.splitext(os.path.basename(self.KINEMATICS))[0]
+            with open(os.path.join(MODELS_DIR, name + ".json")) as f:
+                model = json_format.Parse(f.read(), KinematicModel())
+            for joint in model.joints:
+                if not joint.HasField("mimic"):
+                    joint.limits.max_velocity = self.speed_degs
+                    joint.limits.max_acceleration = MAX_ACCEL_DEGS_PER_SEC2
+            self._kinematic_model = model
+        return self._kinematic_model
 
     async def get_3d_models(
         self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs

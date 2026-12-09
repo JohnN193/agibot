@@ -278,6 +278,30 @@ async def test_arm_moves_and_reads(fake):
     assert not await a.is_moving()
 
 
+@pytest.mark.parametrize("cls", [arm.G2LeftArm, arm.G2RightArm, arm.G2Head, arm.G2Body])
+async def test_kinematic_model_matches_urdf_and_has_speed_limits(fake, cls):
+    a = make(cls, speed_degs_per_sec=25)
+    model = await a.get_kinematic_model()
+    joints = {j.id: j for j in model.joints}
+    for joint in a.chain.movable:
+        got = joints[joint.name]
+        assert got.limits.min == pytest.approx(math.degrees(joint.lower))
+        assert got.limits.max == pytest.approx(math.degrees(joint.upper))
+        assert got.limits.max_velocity == 25
+        assert got.limits.max_acceleration == arm.MAX_ACCEL_DEGS_PER_SEC2
+    boxed = {link.id for link in model.links if link.collision}
+    root = ET.fromstring(a.chain.urdf)
+    assert boxed == {link.get("name") for link in root.findall("link") if link.find("collision") is not None}
+
+
+async def test_kinematic_model_not_served_for_custom_urdf(fake):
+    from viam.errors import NotSupportedError
+
+    a = make(arm.G2Head, model_path=os.path.join(kinematics.KINEMATICS_DIR, "g2_head.urdf"))
+    with pytest.raises(NotSupportedError):
+        await a.get_kinematic_model()
+
+
 def _points(*pts):
     from datetime import timedelta
 
