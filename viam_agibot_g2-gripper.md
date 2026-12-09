@@ -33,6 +33,10 @@ effort is at least `holding_effort` and it stopped more than `closed_tolerance` 
 | `closed_tolerance` | float | Optional  | How far short of closed, in joint units (rad on the omnipicker), counts as stopped on something (default `0.03`). |
 | `settle_sec`       | float | Optional  | Longest `open` and `grab` wait for the gripper to stop (default `3`). |
 
+## Percent open
+
+`SetPercentOpen` and `GetPercentOpen` are supported: 0.0 is `closed_position` (where `grab` goes) and 1.0 is `open_position` (where `open` goes).
+
 ## DoCommand
 
 | Command        | Arguments  | Description |

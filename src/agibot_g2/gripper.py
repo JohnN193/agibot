@@ -178,6 +178,26 @@ class G2Gripper(Gripper, EasyResource, register=False):
         holding = effort >= self.holding_effort and short
         return Gripper.HoldingStatus(is_holding_something=holding, meta={"effort": effort, "position": positions[0] if positions else 0.0})
 
+    async def set_percent_open(
+        self, percent_open: float, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
+    ):
+        """0.0 = closed_position (where grab goes), 1.0 = open_position (where open goes)."""
+        p = min(1.0, max(0.0, float(percent_open)))
+        await self._move(self.closed_position + p * (self.open_position - self.closed_position))
+
+    async def get_percent_open(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs) -> float:
+        rad = await self._joint_rad()
+        position = (rad - OMNIPICKER_OPEN_RAD) / (OMNIPICKER_CLOSED_RAD - OMNIPICKER_OPEN_RAD)
+        span = self.open_position - self.closed_position
+        if span == 0:
+            return 1.0
+        return min(1.0, max(0.0, (position - self.closed_position) / span))
+
+    async def get_properties(
+        self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
+    ) -> Gripper.Properties:
+        return Gripper.Properties(percent_open_supported=True)
+
     async def stop(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs):
         self._moving = False
 

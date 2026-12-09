@@ -282,6 +282,19 @@ async def test_gripper_sides(fake):
     assert fake.direct_moves == []
 
 
+async def test_gripper_percent_open(fake):
+    g = make(gripper.G2RightGripper, settle_sec=0.3)
+    await g.set_percent_open(1.0)
+    assert fake.ee_moves[-1][1] == [gripper.OMNIPICKER_OPEN_RAD]
+    await g.set_percent_open(0.0)
+    assert fake.ee_moves[-1][1] == [gripper.OMNIPICKER_CLOSED_RAD]
+    await g.set_percent_open(0.25)
+    assert fake.ee_moves[-1][1] == [pytest.approx(gripper.OMNIPICKER_OPEN_RAD * 0.25)]
+    fake.gripper_position = gripper.OMNIPICKER_OPEN_RAD * 0.25
+    assert await g.get_percent_open() == pytest.approx(0.25)
+    assert (await g.get_properties()).percent_open_supported
+
+
 async def test_gripper_inputs(fake):
     g = make(gripper.G2LeftGripper, settle_sec=0.3)
     fmt, data = await g.get_kinematics()
