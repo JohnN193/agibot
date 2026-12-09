@@ -991,14 +991,21 @@ async def test_power_sensor_serves_battery_rpcs():
 
 async def test_base_move_straight_and_spin(fake):
     b = make(base.G2Base)
-    await b.move_straight(500, 200)
-    kind, req = fake.pnc_requests[-1]
-    assert kind == "relative"
-    assert req.target.position.x == pytest.approx(0.5)
-    fake.task_polls_until_done = 2
-    await b.spin(90, 45)
-    _, req = fake.pnc_requests[-1]
-    assert req.target.orientation.z == pytest.approx(math.sin(math.radians(45)))
+    b.velocity_period_s = 0.01
+    t0 = time.monotonic()
+    await b.move_straight(100, 500)  # 0.2 s at 0.5 m/s
+    assert 0.18 < time.monotonic() - t0 < 0.5
+    assert fake.pnc_requests == []  # no AgiBot navigation
+    assert (0.5, 0.0, 0.0) in fake.twists
+    assert fake.twists[-1] == (0.0, 0.0, 0.0)
+    assert not await b.is_moving()
+    await b.move_straight(-50, 250)  # backwards
+    assert (-0.25, 0.0, 0.0) in fake.twists
+    await b.spin(-9, 45)  # clockwise, 0.2 s
+    assert fake.twists[-1] == (0.0, 0.0, 0.0)
+    assert any(t == pytest.approx((0.0, 0.0, -math.radians(45))) for t in fake.twists)
+    assert fake.pnc_requests == []
+    assert fake.ignored_twists == []
 
 
 async def test_base_set_velocity_and_power(fake):
@@ -1076,25 +1083,17 @@ async def test_base_stop_lands_after_slow_twist(fake, monkeypatch):
     assert fake.twists[-1] == (0.0, 0.0, 0.0)
 
 
-async def test_base_stop_cancels_navigation(fake):
+async def test_base_stop_interrupts_move_straight(fake):
     b = make(base.G2Base)
-    fake.task_polls_until_done = 1000
+    b.velocity_period_s = 0.01
     t = asyncio.create_task(b.move_straight(1000, 100))
-    await asyncio.sleep(0.3)
+    await asyncio.sleep(0.1)
+    assert await b.is_moving()
     await b.stop()
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="interrupted"):
         await t
-    assert fake.task["state"] == 7
-
-
-async def test_base_falls_back_to_normal_navi(fake, monkeypatch):
-    monkeypatch.delattr(fake_gdk.Pnc, "relative_move")
-    fake.odom = _odom(1.0, 0.0, math.radians(90))
-    b = make(base.G2Base)
-    await b.move_straight(1000, 100)
-    kind, req = fake.pnc_requests[-1]
-    assert kind == "normal"
-    assert (req.target.position.x, req.target.position.y) == pytest.approx((1.0, 1.0))
+    assert fake.twists[-1] == (0.0, 0.0, 0.0)
+    assert not await b.is_moving()
 
 
 # --- generic ---

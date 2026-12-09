@@ -1,10 +1,11 @@
 """Base model for the G2's wheeled chassis.
 
-``move_straight`` and ``spin`` run relative navigation (``Pnc``) tasks, so they use
-odometry and stop where asked. ``set_velocity`` and ``set_power`` drive the chassis
-directly with ``Pnc.move_chassis(Twist)`` after ``Pnc.request_chassis_control``; the
-twist is re-sent at a fixed rate until ``stop`` or the next command. The chassis keeps
-driving at the last twist it received, so a stop must be the last twist that lands.
+Everything drives the chassis directly with ``Pnc.move_chassis(Twist)`` after
+``Pnc.request_chassis_control``; the twist is re-sent at a fixed rate until ``stop`` or the
+next command. The chassis keeps driving at the last twist it received, so a stop must be the
+last twist that lands. ``move_straight`` and ``spin`` drive at the requested speed for
+distance / speed, then stop. They never use AgiBot's navigation tasks, which refuse to drive
+near obstacles such as the table a robot is approaching on purpose.
 """
 
 import asyncio
@@ -82,7 +83,6 @@ class G2Base(Base, EasyResource):
 
     def __init__(self, name: str):
         super().__init__(name)
-        self.move_timeout_s = 60.0
         self.control_mode = DEFAULT_CONTROL_MODE
         self.max_linear_mps = 0.5
         self.max_angular_dps = 60.0
@@ -108,7 +108,6 @@ class G2Base(Base, EasyResource):
 
     def reconfigure(self, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]):
         attrs = struct_to_dict(config.attributes)
-        self.move_timeout_s = float(attrs.get("move_timeout_sec", 60.0))
         self.control_mode = int(attrs.get("chassis_control_mode", DEFAULT_CONTROL_MODE))
         self.max_linear_mps = float(attrs.get("max_linear_mps", 0.5))
         self.max_angular_dps = float(attrs.get("max_angular_deg_per_sec", 60.0))
@@ -222,38 +221,49 @@ class G2Base(Base, EasyResource):
         except Exception as e:  # noqa: BLE001
             self.logger.debug("cancel_task(%s) failed: %s", st["task_id"], e)
 
-    async def _relative(self, dx: float, dy: float, dyaw: float) -> None:
-        await self._stop_velocity()
-        # A navigation task takes the chassis out of remote control.
-        await self._cancel_nav(include_remote_control=True)
-        self._has_control = False
-        self._control_task_id = None
-        self._move_id += 1
+    async def _drive_for(self, vx: float, wz: float, seconds: float) -> None:
+        """Drive at (vx m/s, wz rad/s) for ``seconds``, then stop. Open loop: no odometry."""
+        await self._drive(vx, 0.0, wz)
         my_id = self._move_id
         self._moving = True
+        loop = asyncio.get_running_loop()
+        end = loop.time() + seconds
         try:
-            before = await navigation.task_state()
-            await navigation.relative_move(dx, dy, dyaw)
-            await navigation.wait_for_task(self.move_timeout_s, previous=before, cancelled=lambda: my_id != self._move_id)
+            while True:
+                if my_id != self._move_id:
+                    raise RuntimeError("move interrupted by stop or a newer command")
+                left = end - loop.time()
+                if left <= 0:
+                    return
+                await asyncio.sleep(min(0.02, left))
         finally:
             if my_id == self._move_id:
                 self._moving = False
+                await self._stop_velocity()
 
     async def move_straight(
         self, distance: int, velocity: float, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
     ):
+        """Drive ``distance`` mm at ``velocity`` mm/s (capped at ``max_linear_mps``); a negative either way goes backwards."""
         if distance == 0:
             return
-        sign = -1.0 if velocity < 0 else 1.0
-        await self._relative(sign * distance / 1000.0, 0.0, 0.0)
+        if velocity == 0:
+            raise ValueError("velocity can't be 0")
+        speed = min(abs(velocity) / 1000.0, self.max_linear_mps)
+        sign = 1.0 if (distance > 0) == (velocity > 0) else -1.0
+        await self._drive_for(sign * speed, 0.0, abs(distance) / 1000.0 / speed)
 
     async def spin(
         self, angle: float, velocity: float, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
     ):
+        """Turn ``angle`` degrees (counterclockwise) at ``velocity`` deg/s (capped at ``max_angular_deg_per_sec``)."""
         if angle == 0:
             return
-        sign = -1.0 if velocity < 0 else 1.0
-        await self._relative(0.0, 0.0, sign * math.radians(angle))
+        if velocity == 0:
+            raise ValueError("velocity can't be 0")
+        speed = min(abs(velocity), self.max_angular_dps)
+        sign = 1.0 if (angle > 0) == (velocity > 0) else -1.0
+        await self._drive_for(0.0, math.radians(sign * speed), abs(angle) / speed)
 
     async def set_power(
         self, linear: Vector3, angular: Vector3, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
@@ -310,12 +320,6 @@ class G2Base(Base, EasyResource):
             return {"result": gdk.to_plain(await gdk.call(iface, method))}
         if cmd == "gdk_api":
             return await gdk.run(lambda: gdk.describe_api(str(command.get("match", ""))))
-        if cmd == "move":
-            dx = float(command.get("x_m", 0.0))  # type: ignore[arg-type]
-            dy = float(command.get("y_m", 0.0))  # type: ignore[arg-type]
-            dyaw = math.radians(float(command.get("yaw_deg", 0.0)))  # type: ignore[arg-type]
-            await self._relative(dx, dy, dyaw)
-            return {"ok": True}
         if cmd == "velocity":
             await self._drive(
                 float(command.get("x_mps", 0.0)),  # type: ignore[arg-type]
@@ -328,7 +332,7 @@ class G2Base(Base, EasyResource):
             await gdk.call("Pnc", "request_chassis_control", mode)
             self._has_control = True
             return {"ok": True, "mode": mode}
-        raise NotImplementedError(f"unknown command {cmd!r}; supported: move, velocity, chassis_control, task_state")
+        raise NotImplementedError(f"unknown command {cmd!r}; supported: velocity, chassis_control, task_state")
 
     async def close(self):
         await self._stop_velocity()
