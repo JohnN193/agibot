@@ -76,6 +76,17 @@ class X2(Generic, EasyResource):
         out["walking"] = velocity_stream().moving
         return out
 
+    async def get_status(self, *, timeout: Optional[float] = None, **kwargs) -> Mapping[str, ValueTypes]:
+        """What the status command returns, so the mode shows wherever a resource's status does.
+
+        A robot that is not reporting its state gives {"error": ...} here and does not raise,
+        since whoever lists statuses should still get the other resources' answers.
+        """
+        try:
+            return await self.status()
+        except Exception as e:  # noqa: BLE001
+            return {"error": str(e)}
+
     async def do_command(self, command: Mapping[str, ValueTypes], *, timeout: Optional[float] = None, **kwargs) -> Mapping[str, ValueTypes]:
         cmd = command.get("command")
         if cmd == "status":

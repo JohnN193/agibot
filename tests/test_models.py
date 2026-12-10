@@ -1128,6 +1128,7 @@ async def test_g2_commands(fake):
     st = await g.do_command({"command": "status"})
     assert st["motion_control"]["mode_name"] == "servo"
     assert st["whole_body"]["chassis_error"] == 0
+    assert (await g.get_status())["motion_control"]["mode_name"] == "servo"
     r = await g.do_command({"command": "joint_control", "joint_names": [fake_gdk.HEAD[0]], "positions_rad": [0.2]})
     assert r["ok"] is True
     assert fake.joints[fake_gdk.HEAD[0]] == 0.2

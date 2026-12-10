@@ -90,6 +90,10 @@ class G2(Generic, EasyResource):
             out["motion_control_error"] = str(e)
         return out
 
+    async def get_status(self, *, timeout: Optional[float] = None, **kwargs) -> Mapping[str, ValueTypes]:
+        """What the status command returns, so the mode shows wherever a resource's status does."""
+        return await self.status()
+
     async def do_command(self, command: Mapping[str, ValueTypes], *, timeout: Optional[float] = None, **kwargs) -> Mapping[str, ValueTypes]:
         cmd = command.get("command")
         if cmd == "status":

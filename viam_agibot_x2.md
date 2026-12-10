@@ -40,6 +40,12 @@ and walking commands then fail with a message saying the remote has control. Dis
 `AIMDK_INPUT_PRIORITY` above 80 in the module's `env` (the remote then can't override Viam while Viam is
 sending commands). The robot also refuses to stand while it is charging.
 
+## GetStatus
+
+Returns what the `status` command below returns, so the motion mode shows wherever a resource's
+status does, without a DoCommand. If the robot is not reporting its state, the result is
+`{"error": "..."}`.
+
 ## DoCommand
 
 | Command         | Arguments | Description |

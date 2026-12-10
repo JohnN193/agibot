@@ -13,6 +13,11 @@ no frame.
 |------------------------|-------|-----------|---------------------------------------------------------------|
 | `navigate_timeout_sec` | float | Optional  | How long `navigate` and `relative_move` wait (default `300`). |
 
+## GetStatus
+
+Returns what the `status` command below returns, so the motion control mode shows wherever a
+resource's status does, without a DoCommand.
+
 ## DoCommand
 
 | Command          | Arguments                                                        | Description |

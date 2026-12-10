@@ -317,6 +317,7 @@ async def test_x2_status_and_commands(x2ros):
     st = await robot.do_command({"command": "status"})
     assert st["mode"] == "STAND_DEFAULT" and st["fsm_state"] == "stable" and st["body_pose"] == "stand"
     assert st["joint_domains"]["arm"] == "ok"
+    assert await robot.get_status() == st
     with pytest.raises(ValueError):
         await robot.do_command({"command": "set_mode", "mode": "FLY"})
     states = await robot.do_command({"command": "joint_states", "groups": ["head"]})
@@ -335,6 +336,14 @@ async def test_x2_status_and_commands(x2ros):
     x2ros.services[aimdk.SRV_PRESET[0]] = preset
     out = await robot.do_command({"command": "preset_motion", "motion": "wave", "arm": "left"})
     assert seen == {"motion": 1002, "area": 1} and out["code"] == 0
+
+
+async def test_x2_get_status_reports_a_silent_robot(x2ros):
+    # motion control stops publishing its state when it is down. we still answer, so that a
+    # caller asking every resource for its status gets the rest of them.
+    del x2ros.messages[aimdk.COMMON_STATE_TOPIC]
+    st = await make(x2.X2).get_status()
+    assert set(st) == {"error"} and st["error"]
 
 
 async def test_x2_ros_graph(x2ros):
