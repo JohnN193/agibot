@@ -3,6 +3,7 @@
 import asyncio
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
+import numpy as np
 from typing_extensions import Self
 from viam.components.camera import Camera
 from viam.media.video import CameraMimeType, NamedImage
@@ -12,12 +13,48 @@ from viam.resource.base import ResourceBase
 from viam.resource.easy_resource import EasyResource
 from viam.utils import ValueTypes, struct_to_dict
 
-from agibot_g2.lidar import lidar_images, to_pcd
+from agibot_g2.lidar import _fields, _records, lidar_images, to_pcd, to_points
 
 from . import ros
 
 TOPIC = "/aima/hal/sensor/lidar_chest_front/lidar_pointcloud"
 TYPE = "sensor_msgs/msg/PointCloud2"
+
+# The lidar stamps each point with the nanoseconds since its scan began.
+POINT_TIME_FIELD = "timestamp"
+
+
+def to_pcd_with_times(cloud: Any) -> bytes:
+    """A binary PCD with x, y, z, intensity and time, sorted by time.
+
+    time is the seconds from the scan's first point to this one. A scan takes about 95 ms to sweep,
+    so a consumer that knows how the lidar moved meanwhile can put each point where it was seen from.
+    A cloud without the lidar's point time field comes back as to_pcd gives it.
+    """
+    if POINT_TIME_FIELD not in _fields(cloud):
+        return to_pcd(cloud)
+    points, names = to_points(cloud)
+    times = _records(cloud, ["x", "y", "z", POINT_TIME_FIELD])
+    kept = times[~(np.isnan(times["x"]) | np.isnan(times["y"]) | np.isnan(times["z"]))][POINT_TIME_FIELD].astype(np.float64)
+    out = np.empty((len(points), len(names) + 1), dtype="<f4")
+    out[:, :-1] = points
+    out[:, -1] = (kept - kept.min()) * 1e-9 if len(kept) else 0.0
+    out = out[np.argsort(out[:, -1], kind="stable")]
+    names = names + ["time"]
+    k = len(names)
+    header = (
+        "VERSION .7\n"
+        f"FIELDS {' '.join(names)}\n"
+        f"SIZE {' '.join(['4'] * k)}\n"
+        f"TYPE {' '.join(['F'] * k)}\n"
+        f"COUNT {' '.join(['1'] * k)}\n"
+        f"WIDTH {len(out)}\n"
+        "HEIGHT 1\n"
+        "VIEWPOINT 0 0 0 1 0 0 0\n"
+        f"POINTS {len(out)}\n"
+        "DATA binary\n"
+    )
+    return header.encode() + out.tobytes()
 
 
 class X2Lidar(Camera, EasyResource):
@@ -28,6 +65,7 @@ class X2Lidar(Camera, EasyResource):
         self.timeout_s = 2.0
         self.image_size_px = 640
         self.image_range_m = 10.0
+        self.point_times = False
 
     @classmethod
     def new(cls, config: ComponentConfig, dependencies: Mapping[ResourceName, ResourceBase]) -> Self:
@@ -44,6 +82,7 @@ class X2Lidar(Camera, EasyResource):
         self.timeout_s = float(attrs.get("timeout_ms", 2000)) / 1000.0
         self.image_size_px = int(attrs.get("image_size_px", 640))
         self.image_range_m = float(attrs.get("image_range_m", 10.0))
+        self.point_times = bool(attrs.get("point_times", False))
 
     async def _latest(self) -> Any:
         return await ros.latest(TOPIC, TYPE, self.timeout_s, max_age=1.0)
@@ -52,7 +91,7 @@ class X2Lidar(Camera, EasyResource):
         self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
     ) -> Tuple[bytes, str]:
         cloud = await self._latest()
-        return await asyncio.to_thread(to_pcd, cloud), CameraMimeType.PCD
+        return await asyncio.to_thread(to_pcd_with_times if self.point_times else to_pcd, cloud), CameraMimeType.PCD
 
     async def get_images(
         self,

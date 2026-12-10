@@ -14,6 +14,7 @@ A Viam `camera` that serves the X2 Ultra's chest lidar (`/aima/hal/sensor/lidar_
 | `timeout_ms` | float | Optional  | How long to wait for a point cloud (default `2000`). |
 | `image_size_px` | int | Optional | Size of the top-down image in pixels (default `640`); the panorama is as wide and a quarter as tall. |
 | `image_range_m` | float | Optional | Meters from the lidar to the edge of the top-down image (default `10`). |
+| `point_times` | bool | Optional | Add a `time` field to the PCD: the seconds from the scan's first point to each point, with the points sorted by it (default `false`). A scan takes about 95 ms to sweep, so a consumer that corrects for the lidar's own motion needs this. |
 
 ## DoCommand
 
