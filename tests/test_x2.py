@@ -14,7 +14,7 @@ from viam.proto.app.robot import ComponentConfig
 from viam.utils import dict_to_struct
 
 from agibot_g2.kinematics import Chain
-from agibot_x2 import aimdk, arm, base, camera, gripper, lidar, movement_sensor, voice, x2
+from agibot_x2 import aimdk, arm, base, camera, gripper, lidar, movement_sensor, odometry, voice, x2
 from agibot_x2.kinematics import chain_path
 
 FAST = {"speed_degs_per_sec": 3000, "move_timeout_sec": 5}
@@ -404,6 +404,28 @@ async def test_movement_sensor_without_orientation(x2ros):
     with pytest.raises(NotImplementedError):
         await s.get_orientation()
     assert (await s.get_linear_acceleration()).x == pytest.approx(9.7)
+
+
+async def test_leg_odometry(x2ros):
+    x2ros.messages[odometry.TOPIC] = Bag(
+        pose=Bag(pose=Bag(orientation=Bag(x=0.0, y=0.0, z=math.sin(math.pi / 4), w=math.cos(math.pi / 4)))),
+        twist=Bag(twist=Bag(linear=Bag(x=0.3, y=-0.05, z=0.0), angular=Bag(x=0.0, y=0.0, z=0.5))),
+    )
+    s = make(odometry.X2LegOdometry)
+    v = await s.get_linear_velocity()
+    assert (v.x, v.y, v.z) == pytest.approx((0.3, -0.05, 0.0))
+    assert (await s.get_angular_velocity()).z == pytest.approx(math.degrees(0.5))
+    o = await s.get_orientation()
+    assert o.o_z == pytest.approx(1.0) and o.theta == pytest.approx(90.0)
+    props = await s.get_properties()
+    assert props.linear_velocity_supported and props.angular_velocity_supported and props.orientation_supported
+    assert not props.position_supported and not props.linear_acceleration_supported
+    readings = await s.get_readings()
+    assert readings["linear_velocity"].x == pytest.approx(0.3)
+    with pytest.raises(NotImplementedError):
+        await s.get_position()
+    with pytest.raises(NotImplementedError):
+        await s.get_linear_acceleration()
 
 
 # --- whole robot ---
