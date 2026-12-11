@@ -413,7 +413,9 @@ async def test_leg_odometry(x2ros):
     )
     s = make(odometry.X2LegOdometry)
     v = await s.get_linear_velocity()
-    assert (v.x, v.y, v.z) == pytest.approx((0.3, -0.05, 0.0))
+    # the robot faces +Y of leg_odom here, and the message gives the velocity in leg_odom. moving
+    # along -Y of leg_odom at 0.05 is moving backwards, and +X of leg_odom at 0.3 is moving right.
+    assert (v.x, v.y, v.z) == pytest.approx((-0.05, -0.3, 0.0), abs=1e-9)
     assert (await s.get_angular_velocity()).z == pytest.approx(math.degrees(0.5))
     o = await s.get_orientation()
     assert o.o_z == pytest.approx(1.0) and o.theta == pytest.approx(90.0)
@@ -421,7 +423,7 @@ async def test_leg_odometry(x2ros):
     assert props.linear_velocity_supported and props.angular_velocity_supported and props.orientation_supported
     assert not props.position_supported and not props.linear_acceleration_supported
     readings = await s.get_readings()
-    assert readings["linear_velocity"].x == pytest.approx(0.3)
+    assert readings["linear_velocity"].y == pytest.approx(-0.3)
     with pytest.raises(NotImplementedError):
         await s.get_position()
     with pytest.raises(NotImplementedError):

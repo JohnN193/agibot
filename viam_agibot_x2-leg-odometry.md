@@ -10,11 +10,14 @@ estimate of how far the robot travelled between two scans.
 
 | Reading | From the message | Units |
 |---------|------------------|-------|
-| `GetLinearVelocity`  | `twist.twist.linear`    | m/s |
+| `GetLinearVelocity`  | `twist.twist.linear`, turned into the pelvis's axes | m/s |
 | `GetAngularVelocity` | `twist.twist.angular`   | degrees/s |
 | `GetOrientation`     | `pose.pose.orientation` | orientation vector |
 
-The message gives the twist for its child frame, `base_link`, which is the pelvis with +X forward.
+Linear velocity is in the axes of `base_link`, the pelvis, with +X forward. The robot sends it in
+`leg_odom`, the frame its pose is in, so the model turns it by the pose's orientation first.
+Measured on a walk: straight ahead reads +X, and still reads +X after a half turn.
+
 The orientation is that of `base_link` in `leg_odom`, a frame that starts where motion control did,
 so its heading means nothing to a map. `GetPosition` and `GetLinearAcceleration` are not supported.
 

@@ -19,6 +19,26 @@ TOPIC = "/aima/mc/leg_odometry"
 TYPE = "nav_msgs/msg/Odometry"
 
 
+def body_velocity(msg: Any) -> Tuple[float, float, float]:
+    """The linear velocity of the message in the axes of the pelvis, +X forward.
+
+    The message gives it in leg_odom, the frame its pose is in, and not in its child frame as a
+    nav_msgs Odometry should: walking forward after a half turn reads as negative x. We turn it by
+    the inverse of the pose's orientation, so forward is +X whichever way the robot faces.
+    """
+    v = msg.twist.twist.linear
+    q = msg.pose.pose.orientation
+    w, x, y, z = float(q.w), -float(q.x), -float(q.y), -float(q.z)
+    vx, vy, vz = float(v.x), float(v.y), float(v.z)
+    # v + 2w(u x v) + 2u x (u x v), with u the vector part of the inverse quaternion
+    cx, cy, cz = y * vz - z * vy, z * vx - x * vz, x * vy - y * vx
+    return (
+        vx + 2.0 * (w * cx + y * cz - z * cy),
+        vy + 2.0 * (w * cy + z * cx - x * cz),
+        vz + 2.0 * (w * cz + x * cy - y * cx),
+    )
+
+
 class X2LegOdometry(MovementSensor, EasyResource):
     MODEL: ClassVar[Any] = "viam:agibot:x2-leg-odometry"
 
@@ -48,8 +68,8 @@ class X2LegOdometry(MovementSensor, EasyResource):
         raise NotImplementedError('leg odometry has no place on the globe; {"command": "odometry"} gives its pose')
 
     async def get_linear_velocity(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs) -> Vector3:
-        v = (await self._odometry()).twist.twist.linear
-        return Vector3(x=float(v.x), y=float(v.y), z=float(v.z))
+        x, y, z = body_velocity(await self._odometry())
+        return Vector3(x=x, y=y, z=z)
 
     async def get_angular_velocity(self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs) -> Vector3:
         w = (await self._odometry()).twist.twist.angular
@@ -90,10 +110,11 @@ class X2LegOdometry(MovementSensor, EasyResource):
     ) -> Mapping[str, SensorReading]:
         # one message for all three, so they belong to the same instant
         msg = await self._odometry()
-        v, w, q = msg.twist.twist.linear, msg.twist.twist.angular, msg.pose.pose.orientation
+        w, q = msg.twist.twist.angular, msg.pose.pose.orientation
         ox, oy, oz, theta = quat_to_ov((float(q.w), float(q.x), float(q.y), float(q.z)))
+        x, y, z = body_velocity(msg)
         return {
-            "linear_velocity": Vector3(x=float(v.x), y=float(v.y), z=float(v.z)),
+            "linear_velocity": Vector3(x=x, y=y, z=z),
             "angular_velocity": Vector3(x=math.degrees(float(w.x)), y=math.degrees(float(w.y)), z=math.degrees(float(w.z))),
             "orientation": Orientation(o_x=ox, o_y=oy, o_z=oz, theta=theta),
         }
