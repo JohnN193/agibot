@@ -24,25 +24,50 @@ TYPE = "sensor_msgs/msg/PointCloud2"
 POINT_TIME_FIELD = "timestamp"
 
 
-def to_pcd_with_times(cloud: Any) -> bytes:
-    """A binary PCD with x, y, z, intensity and time, sorted by time.
+def _scan_start_ns(cloud: Any) -> Optional[int]:
+    """When the scan began, from the message's header, in nanoseconds on the robot's clock. None when it has no stamp."""
+    stamp = getattr(getattr(cloud, "header", None), "stamp", None)
+    sec, nanosec = getattr(stamp, "sec", None), getattr(stamp, "nanosec", None)
+    if not isinstance(sec, int) or not isinstance(nanosec, int) or sec <= 0:
+        return None
+    return sec * 1_000_000_000 + nanosec
 
-    time is the seconds from the scan's first point to this one. A scan takes about 95 ms to sweep,
-    so a consumer that knows how the lidar moved meanwhile can put each point where it was seen from.
-    A cloud without the lidar's point time field comes back as to_pcd gives it.
+
+def to_timed_pcd(cloud: Any, point_times: bool = True, stamp: bool = False) -> bytes:
+    """A binary PCD with what a consumer needs to know when the scan was taken.
+
+    With point_times it has x, y, z, intensity and time, sorted by time. time is the seconds from
+    the scan's first point to this one. A scan takes about 95 ms to sweep, so a consumer that knows
+    how the lidar moved meanwhile can put each point where it was seen from.
+
+    With stamp the header begins with a comment, "# stamp_ns <n>": when the first point of the
+    cloud was measured, in nanoseconds on the robot's clock. A consumer that polls gets the newest
+    scan up to a scan period after it was taken, and this is how it can tell when that was. PCD
+    readers skip a comment, so one that does not know the line is not affected.
+
+    A cloud without the lidar's point time field gets no time field, and its stamp is the start of
+    the scan. A message without a header stamp gets no comment.
     """
+    start_ns = _scan_start_ns(cloud) if stamp else None
     if POINT_TIME_FIELD not in _fields(cloud):
-        return to_pcd(cloud)
+        comment = f"# stamp_ns {start_ns}\n" if start_ns is not None else ""
+        return comment.encode() + to_pcd(cloud)
     points, names = to_points(cloud)
     times = _records(cloud, ["x", "y", "z", POINT_TIME_FIELD])
     kept = times[~(np.isnan(times["x"]) | np.isnan(times["y"]) | np.isnan(times["z"]))][POINT_TIME_FIELD].astype(np.float64)
-    out = np.empty((len(points), len(names) + 1), dtype="<f4")
-    out[:, :-1] = points
-    out[:, -1] = (kept - kept.min()) * 1e-9 if len(kept) else 0.0
-    out = out[np.argsort(out[:, -1], kind="stable")]
-    names = names + ["time"]
+    first = float(kept.min()) if len(kept) else 0.0
+    if point_times:
+        out = np.empty((len(points), len(names) + 1), dtype="<f4")
+        out[:, :-1] = points
+        out[:, -1] = (kept - first) * 1e-9 if len(kept) else 0.0
+        out = out[np.argsort(out[:, -1], kind="stable")]
+        names = names + ["time"]
+    else:
+        out = points
+    comment = f"# stamp_ns {start_ns + int(round(first))}\n" if start_ns is not None else ""
     k = len(names)
     header = (
+        f"{comment}"
         "VERSION .7\n"
         f"FIELDS {' '.join(names)}\n"
         f"SIZE {' '.join(['4'] * k)}\n"
@@ -91,7 +116,14 @@ class X2Lidar(Camera, EasyResource):
         self, *, extra: Optional[Dict[str, Any]] = None, timeout: Optional[float] = None, **kwargs
     ) -> Tuple[bytes, str]:
         cloud = await self._latest()
-        return await asyncio.to_thread(to_pcd_with_times if self.point_times else to_pcd, cloud), CameraMimeType.PCD
+        # a caller can ask for the times of one cloud, so that turning them on for a SLAM service
+        # does not change what every other reader of this lidar gets
+        asked = extra or {}
+        point_times = bool(asked.get("point_times", self.point_times))
+        stamp = bool(asked.get("stamp", False))
+        if not point_times and not stamp:
+            return await asyncio.to_thread(to_pcd, cloud), CameraMimeType.PCD
+        return await asyncio.to_thread(to_timed_pcd, cloud, point_times, stamp), CameraMimeType.PCD
 
     async def get_images(
         self,

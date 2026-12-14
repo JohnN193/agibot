@@ -373,6 +373,47 @@ async def test_lidar_point_times(x2ros):
     assert b"FIELDS x y z intensity\n" in pcd
 
 
+async def test_lidar_times_for_one_request(x2ros):
+    names = [("x", 0, 7), ("y", 4, 7), ("z", 8, 7), ("intensity", 16, 7), ("ring", 20, 4), ("timestamp", 24, 8)]
+    fields = [Bag(name=n, offset=o, datatype=d, count=1) for n, o, d in names]
+
+    def point(x, intensity, ns):
+        return struct.pack("<3f4xfH2xd", x, 0.0, 0.0, intensity, 3, ns)
+
+    data = point(2.0, 20.0, 95_000_000.0) + point(1.0, 10.0, 5_000_000.0)
+    x2ros.messages[lidar.TOPIC] = Bag(
+        fields=fields,
+        point_step=32,
+        width=2,
+        height=1,
+        row_step=64,
+        data=data,
+        is_bigendian=False,
+        header=Bag(frame_id="lidar", stamp=Bag(sec=1_700_000_000, nanosec=250_000_000)),
+    )
+    plain = make(lidar.X2Lidar)
+    # a caller that asks gets the times and the stamp, on a lidar that is not set up to send them
+    pcd, _ = await plain.get_point_cloud(extra={"point_times": True, "stamp": True})
+    header, body = pcd.split(b"DATA binary\n")
+    # the first point was measured 5 ms after the scan began
+    assert header.startswith(b"# stamp_ns 1700000000255000000\nVERSION .7\n")
+    assert b"FIELDS x y z intensity time" in header
+    assert struct.unpack_from("<5f", body, 20)[4] == pytest.approx(0.090)
+    # the stamp alone leaves the points as they were
+    pcd, _ = await plain.get_point_cloud(extra={"stamp": True})
+    assert pcd.startswith(b"# stamp_ns 1700000000255000000\n") and b"FIELDS x y z intensity\n" in pcd
+    # and the next caller, who did not ask, gets neither
+    pcd, _ = await plain.get_point_cloud()
+    assert pcd.startswith(b"VERSION .7\n") and b"FIELDS x y z intensity\n" in pcd
+    # a request can also turn the times off on a lidar that sends them by default
+    pcd, _ = await make(lidar.X2Lidar, point_times=True).get_point_cloud(extra={"point_times": False})
+    assert b"FIELDS x y z intensity\n" in pcd
+    # a message with no header stamp gets no comment
+    x2ros.messages[lidar.TOPIC].header = Bag(frame_id="lidar")
+    pcd, _ = await plain.get_point_cloud(extra={"stamp": True})
+    assert pcd.startswith(b"VERSION .7\n")
+
+
 async def test_movement_sensor(x2ros):
     x2ros.messages[movement_sensor.IMUS["torso"]] = Bag(
         orientation=Bag(x=0.0, y=0.0, z=math.sin(math.pi / 4), w=math.cos(math.pi / 4)),
